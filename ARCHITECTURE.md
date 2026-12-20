@@ -15,5 +15,9 @@ Las comprobaciones reales se ejecutan únicamente mediante `POST /admin/check/{d
 
 SQLite permite lectores concurrentes, pero solo un escritor a la vez. Es suficiente para el MVP de una instancia; no es una solución adecuada para múltiples instancias sin coordinación.
 
+Cada respuesta exitosa de `/analizar` recibe un `analysis_id` criptográficamente impredecible y se guarda en `analysis_results` antes de responder. `/explicar` acepta únicamente `analysis_id`; recupera el resultado desde SQLite, valida su esquema y caducidad, y construye los hechos en el backend. El TTL se configura con `ANALYSIS_RESULT_TTL_SECONDS` (24 horas por defecto). Los registros expirados pueden limpiarse sin eliminar la auditoría LLM.
+
+La auditoría `auditoria_llm` conserva la vinculación mediante `analysis_id`. Los datos científicos enviados por el navegador no son una fuente válida para `/explicar`; un campo adicional como `resultado_analisis` se rechaza.
+
 Los recortes de activos usan una clave compuesta por `scene_id`, banda, hash del bounding box, resolución de salida, CRS de destino (`EPSG:9377`), método de remuestreo, versión del algoritmo (`m2.1.0`), hash de parámetros científicos y versión de esquema de caché (`2`). Cambiar cualquiera de esos valores evita reutilizar un recorte incompatible. Cada `.npy` tiene un sidecar de metadatos que valida la clave, forma y tipo; un archivo corrupto o incompatible se regenera. El caché está en `backend/cache/` y puede purgarse manualmente.
 

@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -19,6 +20,21 @@ def result(**overrides):
             "fecha_ultima_observacion": "2026-12-18"}
     base.update(overrides)
     return base
+
+
+def seed_analysis(storage, analysis_id, parcela_id, payload=None, expires_at=None):
+    created_at = datetime.now(timezone.utc)
+    stored_payload = {"parcela_id": parcela_id, "area_hectareas": 1.0, "fecha_ultima_observacion": "2026-12-18",
+                      "porcentaje_pixeles_validos": 90.0, "calidad_datos": "suficiente",
+                      "ndvi_medio": 0.55, "gndvi_medio": 0.5, "ndre_medio": 0.4,
+                      "evi_medio": 0.6, "vci_medio": 60.0, "anomalia_ndvi_porcentaje": 0.0,
+                      "precipitacion_30_dias": 100.0, "precipitacion_60_dias": 200.0,
+                      "precipitacion_90_dias": 300.0, "respaldo_radar": False,
+                      "indicadores_radar": None, "fuentes": [], "limitaciones": [],
+                      "parametros_analisis": {"version_algoritmo": "m2.1.0"}}
+    stored_payload.update(payload or {})
+    storage.put_analysis_result(analysis_id, parcela_id, stored_payload, created_at,
+                                expires_at or created_at + timedelta(hours=1))
 
 
 @pytest.mark.parametrize("payload, expected", [
@@ -129,8 +145,10 @@ def test_explain_valid_mistral_response(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from services.storage_service import StorageService
     monkeypatch.setattr(main, "mistral", FakeMistral([mistral_response(valid_explanation())]))
-    monkeypatch.setattr(main, "storage", StorageService(Path(tmp_path) / "audit.sqlite3"))
-    response = TestClient(main.app).post("/explicar", json={"parcela_id": "p1", "resultado_analisis": result(ndvi_medio=0.55)})
+    storage = StorageService(Path(tmp_path) / "audit.sqlite3")
+    monkeypatch.setattr(main, "storage", storage)
+    seed_analysis(storage, "a" * 32, "p1", result(ndvi_medio=0.55))
+    response = TestClient(main.app).post("/explicar", json={"analysis_id": "a" * 32})
     assert response.status_code == 200
     assert response.json()["explicacion"]["origen"] == "mistral"
 
@@ -140,8 +158,10 @@ def test_explain_falls_back_after_two_failures(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from services.storage_service import StorageService
     monkeypatch.setattr(main, "mistral", FakeMistral([httpx.TimeoutException("timeout"), httpx.HTTPStatusError("401", request=Mock(), response=Mock(status_code=401))]))
-    monkeypatch.setattr(main, "storage", StorageService(Path(tmp_path) / "audit.sqlite3"))
-    response = TestClient(main.app).post("/explicar", json={"parcela_id": "p2", "resultado_analisis": result()})
+    storage = StorageService(Path(tmp_path) / "audit.sqlite3")
+    monkeypatch.setattr(main, "storage", storage)
+    seed_analysis(storage, "b" * 32, "p2")
+    response = TestClient(main.app).post("/explicar", json={"analysis_id": "b" * 32})
     assert response.status_code == 200
     body = response.json()
     assert body["explicacion"]["origen"] == "plantilla"
@@ -212,8 +232,10 @@ def _run_orchestrator(monkeypatch, tmp_path, gemini_responses, mistral_responses
     from services.storage_service import StorageService
     monkeypatch.setattr(main, "gemini", FakeGemini(gemini_responses))
     monkeypatch.setattr(main, "mistral", FakeMistral(mistral_responses))
-    monkeypatch.setattr(main, "storage", StorageService(Path(tmp_path) / "audit.sqlite3"))
-    return TestClient(main.app).post("/explicar", json={"parcela_id": "p-orch", "resultado_analisis": result(ndvi_medio=0.55)})
+    storage = StorageService(Path(tmp_path) / "audit.sqlite3")
+    monkeypatch.setattr(main, "storage", storage)
+    seed_analysis(storage, "c" * 32, "p-orch", result(ndvi_medio=0.55))
+    return TestClient(main.app).post("/explicar", json={"analysis_id": "c" * 32})
 
 
 def test_orchestrator_gemini_failure_mistral_success(monkeypatch, tmp_path):

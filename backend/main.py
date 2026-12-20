@@ -1,14 +1,17 @@
 from datetime import datetime, timezone
 import json
 import uuid
+import re
+import secrets
 import logging
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from config import get_settings
 from services.mistral_service import MistralService
@@ -16,7 +19,7 @@ from services.gemini_service import GeminiService
 from services.analysis_service import ALGORITHM_VERSION, AnalysisContext, analyze_context, resolution_metadata
 from services.geospatial_service import canonical_parameters, validate_parcel
 from services.planetary_service import PlanetaryComputerProvider
-from schemas.analysis import AnalysisRequest
+from schemas.analysis import AnalysisRequest, AnalysisResponse
 from services.stac_service import StacService
 from services.storage_service import StorageService
 from services.weather_service import WeatherService
@@ -41,6 +44,8 @@ app.add_middleware(
     allow_headers=["Content-Type", "Accept"],
 )
 logger = logging.getLogger(__name__)
+ANALYSIS_SCHEMA_VERSION = "1"
+ANALYSIS_ID_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 
 CHECKS: dict[str, dict[str, str | None]] = {
     "planetary_computer_catalog": {"status": "not_checked", "last_checked": None, "detail": "Sin comprobación explícita."},
@@ -84,6 +89,14 @@ def record_check(name: str, status: str, detail: str) -> dict[str, str | None]:
     entry = CHECKS[name]
     entry.update(status=status, last_checked=datetime.now(timezone.utc).isoformat(), detail=detail)
     return entry
+
+
+def persist_analysis_result(parcela_id: str, result: dict[str, Any]) -> str:
+    analysis_id = secrets.token_urlsafe(32)
+    created_at = datetime.now(timezone.utc)
+    expires_at = created_at + timedelta(seconds=settings.analysis_result_ttl_seconds)
+    storage.put_analysis_result(analysis_id, parcela_id, result, created_at, expires_at, ANALYSIS_SCHEMA_VERSION)
+    return analysis_id
 
 
 def dependency_state(configured: bool, probe: bool, probe_fn: Any) -> dict[str, str]:
@@ -156,7 +169,14 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
                            request.fecha_fin.isoformat(), canonical_parameters(params)))
     cached = storage.get_cached_analysis(cache_key)
     if cached:
-        return {**json.loads(cached), "parametros_analisis": {**json.loads(cached)["parametros_analisis"], "cache": "hit"}}
+        result = json.loads(cached)
+        result["parametros_analisis"] = {**result["parametros_analisis"], "cache": "hit"}
+        try:
+            analysis_id = persist_analysis_result(request.parcela_id, result)
+        except Exception as error:
+            logger.exception("No se pudo persistir el análisis recuperado de caché: %s", type(error).__name__)
+            raise HTTPException(status_code=503, detail="No fue posible guardar el resultado del análisis.") from error
+        return {**result, "analysis_id": analysis_id}
     context = AnalysisContext(parcel, request.parcela_id, request.fecha_inicio, request.fecha_fin, request.cultivo, params)
     try:
         result = analyze_context(context, planetary)
@@ -166,12 +186,18 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail="No fue posible consultar las fuentes geoespaciales.") from error
     result["parametros_analisis"]["cache"] = "miss"
     storage.put_cached_analysis(cache_key, json.dumps(result, ensure_ascii=False))
-    return result
+    try:
+        analysis_id = persist_analysis_result(request.parcela_id, result)
+    except Exception as error:
+        logger.exception("No se pudo persistir el análisis: %s", type(error).__name__)
+        raise HTTPException(status_code=503, detail="No fue posible guardar el resultado del análisis.") from error
+    return {**result, "analysis_id": analysis_id}
 
 
 class ExplanationRequest(BaseModel):
-    parcela_id: str
-    resultado_analisis: dict[str, Any]
+    model_config = ConfigDict(extra="forbid")
+
+    analysis_id: str
     idioma: str = "es-CO"
 
 
@@ -211,8 +237,23 @@ def _fallback(priority: str) -> ExplicacionAlerta:
 
 @app.post("/explicar")
 def explain(request: ExplanationRequest) -> dict[str, Any]:
-    calculated = calculate_priority(request.resultado_analisis)
-    facts = _facts(request.resultado_analisis, calculated["condiciones_activadas"])
+    if not ANALYSIS_ID_RE.fullmatch(request.analysis_id):
+        raise HTTPException(status_code=422, detail="analysis_id no tiene un formato válido.")
+    retrieval_status, stored = storage.get_analysis_result(request.analysis_id)
+    if retrieval_status == "not_found":
+        raise HTTPException(status_code=404, detail="El análisis solicitado no existe.")
+    if retrieval_status == "expired":
+        raise HTTPException(status_code=410, detail="El análisis solicitado expiró; ejecuta un nuevo análisis.")
+    if retrieval_status in {"corrupt", "incompatible", "unavailable"} or stored is None:
+        raise HTTPException(status_code=500, detail="El resultado del análisis no está disponible.")
+    try:
+        result = AnalysisResponse.model_validate(stored["result"]).model_dump()
+    except Exception as error:
+        logger.error("Resultado %s incompatible: %s", request.analysis_id, type(error).__name__)
+        raise HTTPException(status_code=500, detail="El resultado del análisis no es compatible.") from error
+    parcela_id = stored["parcela_id"]
+    calculated = calculate_priority(result)
+    facts = _facts(result, calculated["condiciones_activadas"])
     prompt_data = {"contexto_hechos": facts, "prioridad_calculada": calculated["prioridad"],
                    "condiciones_activadas": calculated["condiciones_activadas"], "idioma": request.idioma}
     schema = {"type": "json_schema", "json_schema": {"name": "ExplicacionAlerta", "schema": ExplicacionAlerta.model_json_schema(), "strict": True}}
@@ -255,11 +296,12 @@ def explain(request: ExplanationRequest) -> dict[str, Any]:
     if fallback:
         final = _fallback(calculated["prioridad"])
     audit_id = str(uuid.uuid4())
-    storage.put_llm_audit({"id": audit_id, "parcela_id": request.parcela_id, "fecha": datetime.now(timezone.utc).isoformat(),
+    storage.put_llm_audit({"id": audit_id, "parcela_id": parcela_id, "fecha": datetime.now(timezone.utc).isoformat(),
                           "prioridad_calculada": calculated["prioridad"], "contexto_hechos_json": json.dumps(facts, ensure_ascii=False),
                           "respuesta_intento_1": responses[0] if responses else None, "validacion_intento_1": attempts[0] if attempts else None,
                           "respuesta_intento_2": responses[1] if len(responses) > 1 else None, "validacion_intento_2": attempts[1] if len(attempts) > 1 else "no_aplico",
-                          "fallback_plantilla": int(fallback), "origen_final": "plantilla" if fallback else origin})
+                          "fallback_plantilla": int(fallback), "origen_final": "plantilla" if fallback else origin,
+                          "analysis_id": request.analysis_id})
     return {"prioridad": calculated["prioridad"], "condiciones_activadas": calculated["condiciones_activadas"],
             "explicacion": {"origen": "plantilla" if fallback else origin, **final.model_dump()},
             "validacion": {"intento_1": attempts[0] if attempts else "no_aplico", "intento_2": attempts[1] if len(attempts) > 1 else "no_aplico", "fallback_plantilla": fallback},

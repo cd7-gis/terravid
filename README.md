@@ -22,6 +22,8 @@ Interpretar índices de vegetación, nubosidad y precipitación puede ser difíc
 
 Frontend React/Vite + Leaflet · Backend FastAPI · STAC Earth Search · NASA POWER · SQLite.
 
+Cada análisis exitoso recibe un `analysis_id` impredecible y se persiste en SQLite antes de responder. `POST /explicar` acepta únicamente ese identificador; recupera el resultado almacenado, verifica su esquema y caducidad, y construye los hechos en el backend. El tiempo de vida se configura con `ANALYSIS_RESULT_TTL_SECONDS` y es de 24 horas por defecto. Los resultados enviados por el navegador no son fuente científica válida y se rechazan.
+
 Los índices y controles de calidad son deterministas. La IA, cuando está habilitada, recibe resultados estructurados para redactar una explicación comprensible; no diagnostica enfermedades, no predice el clima, no identifica causas no demostradas y no prescribe cantidades de agua o tratamientos. Si el proveedor falla, la explicación determinista mantiene la trazabilidad.
 
 ## Impacto social y climático
@@ -104,6 +106,14 @@ uvicorn main:app --reload
 ```
 
 No pegues claves en el repositorio. Las comprobaciones externas y las pruebas de integración deben ejecutarse explícitamente; no forman parte de la compilación del frontend.
+
+La respuesta de `POST /analizar` conserva sus campos e incorpora `analysis_id`. Para solicitar una explicación:
+
+```json
+{"analysis_id":"ID_DEVUELTO_POR_ANALIZAR","idioma":"es-CO"}
+```
+
+La auditoría SQLite vincula cada explicación con su `analysis_id`. Un análisis inexistente devuelve `404`, uno expirado `410` y un identificador inválido `422`.
 
 ## ForgeHacks December 2026 — Development Contribution
 

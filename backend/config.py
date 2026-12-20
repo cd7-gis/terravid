@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     analysis_use_overview: bool = True
     analysis_target_resolution_m: int = Field(default=40, ge=20, le=100)
     analysis_cache_dir: str = "./cache"
+    analysis_result_ttl_seconds: int = Field(default=86_400, gt=0, le=2_592_000)
     mistral_api_key: str | None = None
     mistral_api_url: str = "https://api.mistral.ai/v1/chat/completions"
     mistral_model: str = "ministral-8b-2512"

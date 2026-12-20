@@ -156,6 +156,8 @@ def test_analyze_endpoint_returns_vci_and_precipitation(monkeypatch, tmp_path):
     })
     assert response.status_code == 200
     body = response.json()
+    assert len(body["analysis_id"]) >= 32
+    assert main.storage.get_analysis_result(body["analysis_id"])[0] == "ok"
     assert -1 <= body["ndvi_medio"] <= 1
     assert body["vci_medio"] is not None
     assert body["precipitacion_30_dias"] == 0.0

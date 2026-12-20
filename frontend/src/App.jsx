@@ -18,6 +18,7 @@ export default function App() {
   const [geometry, setGeometry] = useState(null);
   const [drawMode, setDrawMode] = useState(null);
   const [analysis, setAnalysis] = useState(null);
+  const [analysisId, setAnalysisId] = useState(null);
   const [explanation, setExplanation] = useState(null);
   const [error, setError] = useState("");
   const t = (path) => path.split(".").reduce((object, key) => object?.[key], translations[language]);
@@ -25,16 +26,20 @@ export default function App() {
   const readableError = (requestError, fallback) => {
     if (!(requestError instanceof ApiError)) return fallback;
     if (requestError.kind === "validation") return `${t("errors.validation")} ${requestError.detail || ""}`.trim();
+    if (requestError.status === 410) return t("errors.expired");
     if (requestError.kind === "server") return t("errors.server");
     if (requestError.kind === "network_or_cors") return t("errors.network");
     return `${fallback} ${requestError.detail || ""}`.trim();
   };
   const onAnalyze = async (payload, nextGeometry, isDemo) => {
-    setLoading(true); setError(""); setGeometry(nextGeometry); setAnalysis(null); setExplanation(null);
+    setLoading(true); setError(""); setGeometry(nextGeometry); setAnalysis(null); setAnalysisId(null); setExplanation(null);
     try {
       const result = await analyzePlot(payload);
+      if (!result?.analysis_id) throw new ApiError("El backend no devolvió un identificador de análisis.", { kind: "server", status: 500 });
       setAnalysis(result);
-      try { setExplanation(await explainAnalysis({ parcela_id: payload.parcela_id, resultado_analisis: result, idioma: language })); }
+      const currentAnalysisId = result.analysis_id;
+      setAnalysisId(currentAnalysisId);
+      try { setExplanation(await explainAnalysis({ analysis_id: currentAnalysisId, idioma: language })); }
       catch (explanationError) { setError(readableError(explanationError, t("errors.explanation"))); }
     } catch (requestError) {
       setError(readableError(requestError, t("errors.analysis")));

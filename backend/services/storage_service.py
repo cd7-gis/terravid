@@ -1,5 +1,7 @@
 import sqlite3
 import time
+from datetime import datetime, timezone
+import json
 from pathlib import Path
 
 
@@ -12,17 +14,64 @@ class StorageService:
         with sqlite3.connect(self.path) as connection:
             connection.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             connection.execute("CREATE TABLE IF NOT EXISTS analysis_cache (cache_key TEXT PRIMARY KEY, created_at REAL NOT NULL, payload TEXT NOT NULL)")
+            connection.execute("CREATE TABLE IF NOT EXISTS analysis_results (analysis_id TEXT PRIMARY KEY, parcela_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, result_json TEXT NOT NULL, schema_version TEXT NOT NULL, status TEXT NOT NULL)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_analysis_results_expiry ON analysis_results(expires_at)")
             connection.execute("CREATE TABLE IF NOT EXISTS auditoria_llm (id TEXT PRIMARY KEY, parcela_id TEXT NOT NULL, fecha TEXT NOT NULL, prioridad_calculada TEXT NOT NULL, contexto_hechos_json TEXT NOT NULL, respuesta_intento_1 TEXT, validacion_intento_1 TEXT, respuesta_intento_2 TEXT, validacion_intento_2 TEXT, fallback_plantilla INTEGER NOT NULL, origen_final TEXT NOT NULL)")
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(auditoria_llm)")}
+            if "analysis_id" not in columns:
+                connection.execute("ALTER TABLE auditoria_llm ADD COLUMN analysis_id TEXT")
+
+    def put_analysis_result(self, analysis_id: str, parcela_id: str, result: dict, created_at: datetime,
+                            expires_at: datetime, schema_version: str = "1") -> None:
+        self.initialize()
+        payload = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "INSERT INTO analysis_results(analysis_id, parcela_id, created_at, expires_at, result_json, schema_version, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (analysis_id, parcela_id, created_at.astimezone(timezone.utc).isoformat(),
+                 expires_at.astimezone(timezone.utc).isoformat(), payload, schema_version, "active"),
+            )
+
+    def get_analysis_result(self, analysis_id: str, now: datetime | None = None) -> tuple[str, dict | None]:
+        self.initialize()
+        with sqlite3.connect(self.path) as connection:
+            row = connection.execute(
+                "SELECT parcela_id, expires_at, result_json, schema_version, status FROM analysis_results WHERE analysis_id = ?",
+                (analysis_id,),
+            ).fetchone()
+        if row is None:
+            return "not_found", None
+        parcela_id, expires_at, payload, schema_version, status = row
+        if status != "active":
+            return "unavailable", None
+        try:
+            expiry = datetime.fromisoformat(expires_at)
+            current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+            if expiry <= current:
+                return "expired", None
+            result = json.loads(payload)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return "corrupt", None
+        if not isinstance(result, dict) or schema_version != "1":
+            return "incompatible", None
+        return "ok", {"parcela_id": parcela_id, "result": result, "schema_version": schema_version}
+
+    def delete_expired_analysis_results(self, now: datetime | None = None) -> int:
+        self.initialize()
+        current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+        with sqlite3.connect(self.path) as connection:
+            cursor = connection.execute("DELETE FROM analysis_results WHERE expires_at <= ?", (current,))
+            return cursor.rowcount
 
     def put_llm_audit(self, audit: dict) -> None:
         self.initialize()
         with sqlite3.connect(self.path) as connection:
-            connection.execute("INSERT INTO auditoria_llm(id, parcela_id, fecha, prioridad_calculada, contexto_hechos_json, respuesta_intento_1, validacion_intento_1, respuesta_intento_2, validacion_intento_2, fallback_plantilla, origen_final) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tuple(audit[key] for key in ("id", "parcela_id", "fecha", "prioridad_calculada", "contexto_hechos_json", "respuesta_intento_1", "validacion_intento_1", "respuesta_intento_2", "validacion_intento_2", "fallback_plantilla", "origen_final")))
+            connection.execute("INSERT INTO auditoria_llm(id, parcela_id, fecha, prioridad_calculada, contexto_hechos_json, respuesta_intento_1, validacion_intento_1, respuesta_intento_2, validacion_intento_2, fallback_plantilla, origen_final, analysis_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tuple(audit.get(key) for key in ("id", "parcela_id", "fecha", "prioridad_calculada", "contexto_hechos_json", "respuesta_intento_1", "validacion_intento_1", "respuesta_intento_2", "validacion_intento_2", "fallback_plantilla", "origen_final", "analysis_id")))
 
     def get_llm_audit(self, audit_id: str) -> tuple | None:
         self.initialize()
         with sqlite3.connect(self.path) as connection:
-            return connection.execute("SELECT id, parcela_id, prioridad_calculada, fallback_plantilla, origen_final FROM auditoria_llm WHERE id = ?", (audit_id,)).fetchone()
+            return connection.execute("SELECT id, parcela_id, prioridad_calculada, fallback_plantilla, origen_final, analysis_id FROM auditoria_llm WHERE id = ?", (audit_id,)).fetchone()
 
     def get_cached_analysis(self, cache_key: str, ttl_seconds: int = 86_400) -> str | None:
         self.initialize()

@@ -20,6 +20,9 @@ export default function PanelLateral({ analysis, explanation, error, language, t
   const indicatorKeys = [["ndvi", "ndvi_medio"], ["gndvi", "gndvi_medio"], ["ndre", "ndre_medio"], ["evi", "evi_medio"], ["vci", "vci_medio"]];
   const stac = sourceWith(analysis, "sentinel");
   const power = sourceWith(analysis, "power");
+  const sourceName = stac?.fuente || (language === "en" ? "Satellite source unavailable" : "Fuente satelital no disponible");
+  const sensorName = stac?.coleccion === "sentinel-2-l2a" ? "Sentinel-2 L2A" : (stac?.coleccion || (language === "en" ? "Not available" : "No disponible"));
+  const mainLimitation = analysis.limitaciones?.[0] || (language === "en" ? "No limitation reported." : "No se reportó una limitación.");
   return <aside className="side-panel">
     {error && <div className="alert error-alert" role="alert">{error}</div>}
     {analysis && <>
@@ -30,6 +33,7 @@ export default function PanelLateral({ analysis, explanation, error, language, t
         <div className="ribbon-meta"><span>{t("quality")}</span><strong>{qualityLabel(analysis.calidad_datos, language, t)}</strong></div>
         <div className="ribbon-recommendation"><span className="eyebrow">{t("recommendation")}</span><strong>{exp?.accion_recomendada || t("unavailable")}</strong></div>
       </section>
+      <div className="analysis-result-meta"><div><span>{language === "en" ? "Plot" : "Parcela"}</span><strong>{analysis.parcela_id}</strong></div><div><span>{language === "en" ? "Satellite source" : "Fuente satelital"}</span><strong>{sourceName}</strong></div><div><span>{language === "en" ? "Sensor" : "Sensor"}</span><strong>{sensorName}</strong></div><div><span>{language === "en" ? "Main limitation" : "Limitación principal"}</span><strong>{mainLimitation}</strong></div></div>
       {exp ? <section className="recommendation-details">{originLabel(exp.origen, language) && <small className="explanation-origin">{originLabel(exp.origen, language)}</small>}{exp.factores_explicados?.length > 0 && <ul>{exp.factores_explicados.map((factor) => <li key={factor}>{factor}</li>)}</ul>}<BotonVoz text={speech} language={language} t={t} /></section> : <div className="alert">{t("errors.explanation")}</div>}
       <AgroTipsContext analysis={analysis} language={language} onOpen={onNavigate} />
       <ExportPanel analysisId={analysis.analysis_id} language={language} t={t} />

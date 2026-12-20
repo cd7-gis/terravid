@@ -61,3 +61,21 @@ export const methodologyContent = {
 };
 
 export { references };
+
+export function interpretIndicator(name, value, language = "es", context = {}) {
+  const en = language === "en";
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return en ? "This indicator is not available. Check data quality or the historical information required by the method." : "Este indicador no está disponible. Revisa la calidad de los datos o la información histórica que requiere el método.";
+  }
+  const number = Number(value);
+  const sign = number > 0 ? (en ? "positive" : "positivo") : number < 0 ? (en ? "negative" : "negativo") : (en ? "near zero" : "cercano a cero");
+  const base = {
+    NDVI: en ? `The value is ${sign}: it describes the contrast between near-infrared B08 and red B04. It is compatible with a vegetation-related spectral response, but it does not confirm crop health.` : `El valor es ${sign}: describe el contraste entre el infrarrojo cercano B08 y el rojo B04. Es compatible con una respuesta espectral relacionada con vegetación, pero no confirma la salud del cultivo.`,
+    GNDVI: en ? `The value is ${sign}: it describes the contrast between near-infrared B08 and green B03. It complements NDVI and is not a direct measurement of nitrogen or chlorophyll.` : `El valor es ${sign}: describe el contraste entre el infrarrojo cercano B08 y el verde B03. Complementa al NDVI y no es una medición directa de nitrógeno ni clorofila.`,
+    NDRE: en ? `The value is ${sign}: it describes the contrast between narrow near-infrared B8A and red edge B05. Resolution, masking and acquisition date matter for comparison.` : `El valor es ${sign}: describe el contraste entre el infrarrojo cercano estrecho B8A y el borde rojo B05. La resolución, la máscara y la fecha de adquisición importan para compararlo.`,
+    EVI: en ? `The value is ${sign}: it uses NIR, red and blue with the implemented correction coefficients. It must not inherit NDVI thresholds; values above 1 require checking the denominator and inputs.` : `El valor es ${sign}: usa infrarrojo cercano, rojo y azul con los coeficientes implementados. No debe heredar umbrales del NDVI; valores superiores a 1 requieren revisar denominador y entradas.`,
+    VCI: en ? `The value is ${number < 0 ? "below" : number > 100 ? "above" : "within"} the historical interval used. It is not a percentage of crop health or a probability.` : `El valor está ${number < 0 ? "por debajo" : number > 100 ? "por encima" : "dentro"} del intervalo histórico utilizado. No es un porcentaje de salud del cultivo ni una probabilidad.`,
+  };
+  const qualityNote = context.quality === "insuficiente" ? (en ? " Data quality is insufficient, so field verification is especially important." : " La calidad de datos es insuficiente, por lo que la verificación en campo es especialmente importante.") : "";
+  return `${base[name] || (en ? "No scientific interpretation is available for this indicator." : "No hay una interpretación científica disponible para este indicador.")}${qualityNote}`;
+}

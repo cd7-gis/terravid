@@ -36,4 +36,3 @@ The cache includes normalized geometry, tiles, context window, derivative CRS, a
 La mesa campesina de esta fase es simulada: no representa participación real. La guía de validación debe preguntar si el resultado se entiende, si coincide con el conocimiento del terreno y qué observación de campo ayuda a decidir.
 
 The farmer advisory board for this phase is simulated and does not represent real participation. Field validation should ask whether the result is understandable, whether it matches local knowledge and what field observation it helps prioritize.
-

@@ -26,7 +26,7 @@ export default function Navegacion({ page, setPage, language, setLanguage, t }) 
   const closeLabel = language === "en" ? "Close navigation" : "Cerrar navegación";
   return <>
     <header className="topbar">
-      <div className="brand"><img className="brand-logo" src={logo} alt="TerraVida" /><div><strong>{t("appName")}</strong><small>{t("tagline")}</small></div></div>
+      <button type="button" className="brand brand-home" aria-label={language === "en" ? "Go to TerraVida home" : "Ir al inicio de TerraVida"} onClick={() => setPage("analyze")}><img className="brand-logo" src={logo} alt="" /><div><strong>{t("appName")}</strong><small>{t("tagline")}</small></div></button>
       <button type="button" className="menu-trigger" aria-label={open ? closeLabel : menuLabel} aria-expanded={open} aria-controls="terravida-side-nav" onClick={() => setOpen((value) => !value)}><span className="menu-trigger-icon">{open ? "×" : "☰"}</span><span>{language === "en" ? "Menu" : "Menú"}</span></button>
     </header>
     <div className={`nav-scrim ${open ? "visible" : ""}`} aria-hidden="true" onClick={() => setOpen(false)} />

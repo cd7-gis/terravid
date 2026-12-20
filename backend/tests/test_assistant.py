@@ -106,3 +106,22 @@ def test_assistant_validator_allows_numbers_from_trusted_date_facts(monkeypatch,
     assert result.status_code == 200
     assert result.json()["origen"] == "gemini"
     assert result.json()["validacion"] == "accepted"
+
+
+def test_assistant_receives_parcel_dem_facts(monkeypatch, tmp_path):
+    import main
+    result = sample_result() | {"territorial_context": {"layers": [{
+        "status": "integrada", "name": "Copernicus DEM GLO-30", "resolution_m": 30,
+        "indicators": {"elevation_mean_m": 1315.3, "slope_mean_deg": 10.9, "relief_range_m": 123.1},
+        "producer_context": ["Comprueba cómo se mueve el agua en la parcela."],
+    }]}}
+    storage = StorageService(Path(tmp_path) / "dem-assistant.sqlite3")
+    created = datetime.now(timezone.utc)
+    storage.put_analysis_result("c" * 32, "dem-plot", result, created, created + timedelta(hours=1), parcel_version_id="v" * 24, geometry_hash="d" * 64)
+    monkeypatch.setattr(main, "storage", storage)
+    monkeypatch.setattr(main, "gemini", FakeGemini(response=AssistantResponse(
+        respuesta="La parcela tiene una pendiente media de 10.9 grados.", evidencias_utilizadas=["T1_slope_mean_deg"],
+        que_observar_en_campo=["Comprueba por dónde corre el agua."], limitaciones=[], que_no_puede_concluir=[])))
+    body = TestClient(main.app).post("/analisis/" + "c" * 32 + "/preguntar", json={"pregunta": "¿Qué características topográficas tiene mi parcela?"}).json()
+    assert body["datos_utilizados"]["facts"]["T1_elevation_mean_m"] == 1315.3
+    assert body["datos_utilizados"]["facts"]["T1_slope_mean_deg"] == 10.9

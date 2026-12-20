@@ -8,10 +8,10 @@ import AgroTipsPage from "./pages/AgroTipsPage";
 import MetodologiaPage from "./pages/MetodologiaPage";
 import GeoDataPage from "./pages/GeoDataPage";
 import IncendiosPage from "./pages/IncendiosPage";
-import AccessibilityBar from "./components/AccessibilityBar";
 import { analyzePlot, explainAnalysis, createParcel, getParcel, listParcels } from "./services/api";
 import { ApiError } from "./services/api";
 import { translations } from "./i18n/translations";
+import logo from "./assets/logo_terravida.webp";
 
 const readLanguage = () => { try { return localStorage.getItem("terravid-language") || "es-CO"; } catch { return "es-CO"; } };
 export default function App() {
@@ -77,5 +77,5 @@ export default function App() {
     return savedParcel.current_version;
   };
   const pageProps = useMemo(() => ({ t, language }), [language]);
-  return <div className="app-shell"><Navegacion page={page} setPage={setPage} language={language} setLanguage={setLanguage} t={t} /><AccessibilityBar language={language} />{page === "analyze" && <AnalizarPage {...pageProps} onNavigate={setPage} onAnalyze={onAnalyze} onSaveParcel={onSaveParcel} loading={loading} geometry={geometry} onGeometryChange={setGeometry} onGeometryConfirm={onGeometryConfirm} drawMode={drawMode} onDrawModeChange={setDrawMode} selectedVertex={selectedVertex} onSelectedVertexChange={setSelectedVertex} parcels={parcels} onParcelSelect={loadParcel} analysis={analysis} explanation={explanation} error={error} language={language} onParcelIdChange={setParcelId} parcelId={parcelId} parcelVersion={parcelVersion} />}{page === "how" && <ComoFuncionaPage {...pageProps} />}{page === "methodology" && <MetodologiaPage language={language} />}{page === "geodata" && <GeoDataPage language={language} />}{page === "fires" && <IncendiosPage {...pageProps} geometry={geometry} parcelId={parcelId} parcelVersion={parcelVersion} parcels={parcels} onParcelSelect={loadParcel} onGeometryChange={setGeometry} onParcelVersionChange={setParcelVersion} />}{page === "about" && <AcercaDePage {...pageProps} />}{page === "help" && <AyudaPage {...pageProps} />}{page === "agrotips" && <AgroTipsPage {...pageProps} language={language} />}<footer>TerraVida · {t("supportNote")}</footer></div>;
+  return <div className="app-shell"><div className="app-watermark" aria-hidden="true"><img src={logo} alt="" /></div><Navegacion page={page} setPage={setPage} language={language} setLanguage={setLanguage} t={t} />{page === "analyze" && <AnalizarPage {...pageProps} onNavigate={setPage} onAnalyze={onAnalyze} onSaveParcel={onSaveParcel} loading={loading} geometry={geometry} onGeometryChange={setGeometry} onGeometryConfirm={onGeometryConfirm} drawMode={drawMode} onDrawModeChange={setDrawMode} selectedVertex={selectedVertex} onSelectedVertexChange={setSelectedVertex} parcels={parcels} onParcelSelect={loadParcel} analysis={analysis} explanation={explanation} error={error} language={language} onParcelIdChange={setParcelId} parcelId={parcelId} parcelVersion={parcelVersion} />}{page === "how" && <ComoFuncionaPage {...pageProps} />}{page === "methodology" && <MetodologiaPage language={language} />}{page === "geodata" && <GeoDataPage language={language} />}{page === "fires" && <IncendiosPage {...pageProps} geometry={geometry} parcelId={parcelId} parcelVersion={parcelVersion} parcels={parcels} onParcelSelect={loadParcel} onGeometryChange={setGeometry} onParcelVersionChange={setParcelVersion} />}{page === "about" && <AcercaDePage {...pageProps} />}{page === "help" && <AyudaPage {...pageProps} />}{page === "agrotips" && <AgroTipsPage {...pageProps} language={language} />}<footer>TerraVida · {t("supportNote")}</footer></div>;
 }

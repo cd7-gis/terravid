@@ -5,10 +5,11 @@
 TerraVida consulta el tile COG público correspondiente de **Copernicus DEM
 GLO-30** para la geometría activa y calcula dentro de la parcela:
 
-- elevación mínima, máxima y media en metros;
-- pendiente mínima, máxima y media en grados;
+- elevación mínima, máxima, media, mediana, desviación y percentiles P10/P90 en metros;
+- pendiente mínima, máxima, media, mediana y P90 en grados;
+- orientación media, rango de relieve y variabilidad topográfica;
 - píxeles de la parcela, píxeles válidos y cobertura válida;
-- CRS, transformación, tile y fecha del producto.
+- CRS, transformación, tiles, versión de algoritmo, fecha del producto y caché.
 
 El resultado queda dentro de `territorial_context` del análisis persistido y se
 mantiene separado de los indicadores Sentinel-2. La pendiente es derivada del
@@ -26,8 +27,11 @@ DEM y no se interpreta automáticamente como erosión, drenaje o aptitud agríco
 
 ## English
 
-This increment integrates the public Copernicus DEM GLO-30 COG tile for the
-active parcel and calculates parcel-scoped elevation, slope, valid coverage,
-CRS and transform. MapBiomas, IDEAM hydrography, soils, geology,
-hydrogeology and roads remain explicitly not integrated until their real
-programmatic access and spatial processing are verified.
+This increment integrates the public Copernicus DEM GLO-30 COG tile or tiles
+intersecting the active parcel. It calculates parcel-scoped elevation
+statistics, slope, mean aspect, relief range, topographic variability, valid
+coverage, CRS, transform, provenance and a geometry-isolated cache.
+MapBiomas, IDEAM hydrography, soils, geology, hydrogeology and roads remain
+explicitly not integrated until their real programmatic access and spatial
+processing are verified. The DEM does not prove erosion, drainage, water
+availability or crop suitability.

@@ -95,7 +95,7 @@ AgroTIPs usa iconos tipográficos locales en lugar de fotografías externas. As�
 
 ## Estado actual
 
-Implementado: mapa y delimitación GeoJSON, análisis Módulo 2 con Sentinel-2 L2A mediante AWS Earth Search STAC, prioridad y explicación Módulo 3, validaciones, fallback, bilingüismo, panel de indicadores, AgroTIPs, fuentes y rutas informativas. El contexto territorial DEM está integrado parcialmente y muestra estadísticas de elevación, pendiente, cobertura, fuente y limitaciones cuando el análisis lo contiene.
+Implementado: mapa y delimitación GeoJSON, análisis Módulo 2 con Sentinel-2 L2A mediante AWS Earth Search STAC, prioridad y explicación Módulo 3, validaciones, fallback, bilingüismo, panel de indicadores, AgroTIPs, fuentes y rutas informativas. El contexto topográfico del DEM Copernicus GLO-30 está integrado por parcela y muestra estadísticas de elevación, pendiente, orientación, relieve, cobertura, fuente y limitaciones cuando el análisis lo contiene.
 
 Experimental o pendiente: validación con productores, validación científica de campo, series históricas más completas, historial de inspecciones, fuentes meteorológicas de mayor resolución e integración con organizaciones agrícolas.
 
@@ -318,7 +318,7 @@ TerraVida encaja principalmente en **AI for Social Good**: apoya a pequeños pro
 3. Ejecutar esa misma secuencia con el backend y Gemini disponibles; conservar `analysis_id`, `query_id`, proveedor real, validación y auditoría como evidencia.
 4. Probar el flujo completo desde navegador, incluyendo error/fallback, móvil, español e inglés. El build no sustituye esta prueba.
 5. Redactar en Devpost qué se construyó durante el hackathon y qué existía antes; las reglas no permiten presentar un proyecto previo sin describir el trabajo nuevo.
-6. No presentar MapBiomas, vías, ríos, suelos, geología o hidrogeología como capas integradas: hoy son catálogo/candidatos. DEM está parcialmente integrado.
+6. No presentar MapBiomas, vías, ríos, suelos, geología o hidrogeología como capas integradas: hoy son catálogo/candidatos. El DEM está integrado para contexto topográfico, no para demostrar aptitud agrícola, erosión o disponibilidad de agua.
 
 ### Declaración de uso de IA
 
@@ -367,7 +367,7 @@ If the external provider fails validation or is unavailable, TerraVida returns a
 
 ## Territorial layers
 
-Copernicus DEM GLO-30 is partially integrated. For a parcel, TerraVida can calculate elevation, derived slope, valid coverage, resolution, source and limitations. It is a digital surface model and does not by itself prove soil quality, drainage or agricultural suitability.
+Copernicus DEM GLO-30 is integrated for parcel-level topographic context. TerraVida can calculate elevation statistics, derived slope, mean aspect, relief, valid coverage, resolution, source and limitations. It is a digital surface model and does not by itself prove soil quality, erosion, drainage, water availability or agricultural suitability.
 
 MapBiomas land cover, roads, rivers, soils, geology and hydrogeology are catalogued sources or future candidates, not current analysis inputs. They must not be described as integrated until an official file has been downloaded, validated, clipped to the parcel and used to calculate traceable statistics.
 
@@ -441,7 +441,7 @@ TerraVida primarily fits **AI for Social Good**: it helps smallholder farmers ac
 3. Run that same flow with the backend and Gemini available, preserving `analysis_id`, `query_id`, actual provider, validation and audit evidence.
 4. Test the complete browser flow, including error/fallback, mobile, Spanish and English. A build alone is not enough.
 5. Explain on Devpost what was built during the hackathon and what existed before; the rules require this for projects built on existing work.
-6. Do not describe MapBiomas, roads, rivers, soils, geology or hydrogeology as integrated layers: they are currently catalogued/candidate sources. DEM is partially integrated.
+6. Do not describe MapBiomas, roads, rivers, soils, geology or hydrogeology as integrated layers: they are currently catalogued/candidate sources. DEM is integrated for topographic context only.
 
 ### AI-use statement
 

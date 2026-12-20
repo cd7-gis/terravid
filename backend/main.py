@@ -386,6 +386,9 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any]) -> dict[s
         for key, value in indicators.items():
             if value is not None:
                 facts[f"T{layer_index}_{key}"] = value
+        producer_context = layer.get("producer_context") or []
+        if producer_context:
+            facts[f"T{layer_index}_producer_context"] = producer_context
     facts = {key: value for key, value in facts.items() if value is not None}
     source_names = [source.get("fuente") for source in result.get("fuentes", []) if isinstance(source, dict) and source.get("fuente")]
     territorial_source = integrated_layers[0] if integrated_layers else None

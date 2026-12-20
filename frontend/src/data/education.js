@@ -46,14 +46,14 @@ const en = {
 const territorialSupport = {
   es: {
     title: "Capas territoriales y decisiones productivas",
-    intro: "TerraVida está incorporando fuentes de cobertura, relieve, agua, geología y accesibilidad. Estas capas aportan contexto: no sustituyen una medición de suelo, una inspección ni la asesoría local.",
-    how: "Cuando una capa esté integrada, el resultado mostrará su fuente, año, resolución, cobertura válida y limitaciones. Una capa visible en el mapa no significa automáticamente que haya participado en el análisis.",
+    intro: "TerraVida incorpora parcialmente el DEM Copernicus GLO-30 para describir elevación, pendiente, orientación y relieve de la parcela. Estas cifras aportan contexto: no sustituyen una medición de suelo, una inspección ni la asesoría local.",
+    how: "El resultado muestra la fuente, resolución, cobertura válida, estadísticas topográficas y limitaciones. MapBiomas, vías, ríos, suelos, geología e hidrogeología siguen siendo fuentes catalogadas, no capas activas del análisis.",
     decision: "Para preguntar si conviene sembrar, esperar o cosechar, también hacen falta cultivo, variedad, etapa, humedad, pronóstico vigente y observaciones de campo. Si falta un dato crítico, TerraVida debe decir que no puede orientar la decisión todavía.",
   },
   en: {
     title: "Territorial layers and productive decisions",
-    intro: "TerraVida is incorporating land-cover, relief, water, geology and accessibility sources. These layers provide context: they do not replace soil measurements, field inspection or local advice.",
-    how: "When a layer is integrated, the result will show its source, year, resolution, valid coverage and limitations. A layer visible on the map does not automatically mean it participated in the analysis.",
+    intro: "TerraVida partially integrates Copernicus DEM GLO-30 to describe plot elevation, slope, orientation and relief. These values provide context; they do not replace soil measurements, field inspection or local advice.",
+    how: "The result shows the source, resolution, valid coverage, topographic statistics and limitations. MapBiomas, roads, rivers, soils, geology and hydrogeology remain catalogued sources, not active analysis layers.",
     decision: "To ask whether to plant, wait or harvest, the system also needs crop, variety, stage, moisture, a current forecast and field observations. If a critical datum is missing, TerraVida should say that it cannot guide the decision yet.",
   },
 };

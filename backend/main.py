@@ -425,6 +425,8 @@ def explain(request: ExplanationRequest) -> dict[str, Any]:
                           "fallback_plantilla": int(fallback), "origen_final": "plantilla" if fallback else origin,
                           "analysis_id": request.analysis_id})
     return {"prioridad": calculated["prioridad"], "condiciones_activadas": calculated["condiciones_activadas"],
+            "estado_evaluacion": calculated["estado_evaluacion"], "condicion_agronomica": calculated["condicion_agronomica"],
+            "nota_evaluacion": calculated["nota_evaluacion"],
             "explicacion": {"origen": "plantilla" if fallback else origin, **final.model_dump()},
             "validacion": {"intento_1": attempts[0] if attempts else "no_aplico", "intento_2": attempts[1] if len(attempts) > 1 else "no_aplico", "fallback_plantilla": fallback},
             "auditoria_id": audit_id}

@@ -44,11 +44,24 @@ def calculate_priority(result: dict[str, Any]) -> dict[str, Any]:
         priority = "media"
     else:
         priority = "baja"
+    if insufficient:
+        estado_evaluacion = "informacion_insuficiente"
+    elif vci is None and anomaly is None:
+        estado_evaluacion = "observacion_parcial"
+    else:
+        estado_evaluacion = "observacion_con_referencia"
     return {
         "prioridad": priority,
         "condiciones_activadas": conditions,
         "condiciones_evaluadas": evaluated,
         "advertencia_historico": vci is None,
+        "estado_evaluacion": estado_evaluacion,
+        "condicion_agronomica": "no_evaluable",
+        "nota_evaluacion": {
+            "informacion_insuficiente": "La calidad o cobertura no permite una evaluación confiable.",
+            "observacion_parcial": "Hay una observación óptica, pero falta una referencia histórica suficiente; no se determina una condición agronómica.",
+            "observacion_con_referencia": "La evaluación usa referencias disponibles, pero no constituye un diagnóstico agronómico.",
+        }[estado_evaluacion],
         "explicacion_codigo": {
             "alta": "Se combinaron señales ópticas y evidencia complementaria de precipitación o radar.",
             "media": "Se encontró al menos una señal que merece revisión, sin cumplir la combinación de prioridad alta.",

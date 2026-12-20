@@ -109,6 +109,13 @@ def test_partial_information_with_low_ndvi_is_medium_priority():
 def test_no_optical_observation_is_no_data():
     output = calculate_priority(result(ndvi_medio=None, vci_medio=None, anomalia_ndvi_porcentaje=None))
     assert output["prioridad"] == "sin_datos"
+    assert output["estado_evaluacion"] == "informacion_insuficiente"
+
+
+def test_partial_observation_is_not_presented_as_favorable():
+    output = calculate_priority(result(ndvi_medio=0.3, vci_medio=None, anomalia_ndvi_porcentaje=None))
+    assert output["estado_evaluacion"] == "observacion_parcial"
+    assert output["condicion_agronomica"] == "no_evaluable"
 
 
 def test_validator_does_not_require_no_evidence_for_partial_history():

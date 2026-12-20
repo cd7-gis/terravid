@@ -27,8 +27,9 @@ export default function Navegacion({ page, setPage, language, setLanguage, t }) 
   return <>
     <header className="topbar">
       <button type="button" className="brand brand-home" aria-label={language === "en" ? "Go to TerraVida home" : "Ir al inicio de TerraVida"} onClick={() => setPage("analyze")}><img className="brand-logo" src={logo} alt="" /><div><strong>{t("appName")}</strong><small>{t("tagline")}</small></div></button>
+      <nav className="topbar-icon-nav" aria-label={language === "en" ? "Quick navigation" : "Navegación rápida"}>{items.map(([key, label]) => <button key={key} type="button" className={page === key ? "active" : ""} aria-label={label} title={label} onClick={() => setPage(key)}><NavIcon name={key} />{page === key && <span className="sr-only">{language === "en" ? "Current page" : "Página actual"}</span>}</button>)}</nav>
       <div className="topbar-tools" aria-label={language === "en" ? "Language and accessibility controls" : "Controles de idioma y accesibilidad"}><SelectorIdioma language={language} onChange={setLanguage} t={t} /><AccessibilityBar language={language} /></div>
-      <button type="button" className="menu-trigger" aria-label={open ? closeLabel : menuLabel} aria-expanded={open} aria-controls="terravida-side-nav" onClick={() => setOpen((value) => !value)}><span className="menu-trigger-icon">{open ? "×" : "☰"}</span><span>{language === "en" ? "Menu" : "Menú"}</span></button>
+      <button type="button" className="menu-trigger" aria-label={open ? closeLabel : menuLabel} title={open ? closeLabel : menuLabel} aria-expanded={open} aria-controls="terravida-side-nav" onClick={() => setOpen((value) => !value)}><span className="menu-trigger-icon">{open ? "×" : "☰"}</span><span className="sr-only">{language === "en" ? "Menu" : "Menú"}</span></button>
     </header>
     <div className={`nav-scrim ${open ? "visible" : ""}`} aria-hidden="true" onClick={() => setOpen(false)} />
     <aside id="terravida-side-nav" className={`side-nav ${open ? "open" : ""}`} aria-label={language === "en" ? "Main navigation" : "Navegación principal"}>

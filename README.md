@@ -115,6 +115,10 @@ La respuesta de `POST /analizar` conserva sus campos e incorpora `analysis_id`. 
 
 La auditoría SQLite vincula cada explicación con su `analysis_id`. Un análisis inexistente devuelve `404`, uno expirado `410` y un identificador inválido `422`.
 
+## Exportar resultados
+
+Los análisis con artefactos raster disponibles pueden exportarse como PNG o GeoTIFF; todos los resultados persistidos pueden generar CSV y PDF. Las exportaciones se solicitan mediante `analysis_id` y se descargan desde el backend. Consulta la [documentación de exportaciones](docs/EXPORTS.md) para los endpoints y limitaciones.
+
 ## ForgeHacks December 2026 — Development Contribution
 
 Durante esta intervención se mejoraron la presentación del producto, la navegación del frontend, la delimitación de parcelas, la explicación de indicadores, el catálogo AgroTIPs, las rutas informativas, las fuentes y la comunicación de impacto y limitaciones. No se modificaron los cálculos geoespaciales, los contratos API, el motor de prioridades ni el validador.

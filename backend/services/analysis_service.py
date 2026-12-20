@@ -33,6 +33,7 @@ class AnalysisContext:
     end: date
     cultivo: str | None
     params: dict[str, Any]
+    artifact_writer: Any = None
 
 
 def adaptive_resolution(area_hectares: float) -> int:
@@ -136,6 +137,8 @@ def analyze_context(context: AnalysisContext, provider: ObservationProvider) -> 
                                      "observaciones_validas": 0, "observaciones_utilizadas": 0},
         }
     current = valid_observations[-1]
+    if context.artifact_writer is not None:
+        context.artifact_writer(context, current)
     current_ndvi = current["indices"]["ndvi"]
     historical = [item["indices"]["ndvi"] for item in valid_observations[:-1]]
     vci, vci_reason = vci_per_pixel(current_ndvi, historical)

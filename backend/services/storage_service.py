@@ -16,6 +16,8 @@ class StorageService:
             connection.execute("CREATE TABLE IF NOT EXISTS analysis_cache (cache_key TEXT PRIMARY KEY, created_at REAL NOT NULL, payload TEXT NOT NULL)")
             connection.execute("CREATE TABLE IF NOT EXISTS analysis_results (analysis_id TEXT PRIMARY KEY, parcela_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, result_json TEXT NOT NULL, schema_version TEXT NOT NULL, status TEXT NOT NULL)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_analysis_results_expiry ON analysis_results(expires_at)")
+            connection.execute("CREATE TABLE IF NOT EXISTS export_records (export_id TEXT PRIMARY KEY, analysis_id TEXT NOT NULL, format TEXT NOT NULL, indicator TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, filename TEXT, mime_type TEXT, file_size INTEGER, checksum TEXT, error_message TEXT)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_export_records_analysis ON export_records(analysis_id)")
             connection.execute("CREATE TABLE IF NOT EXISTS auditoria_llm (id TEXT PRIMARY KEY, parcela_id TEXT NOT NULL, fecha TEXT NOT NULL, prioridad_calculada TEXT NOT NULL, contexto_hechos_json TEXT NOT NULL, respuesta_intento_1 TEXT, validacion_intento_1 TEXT, respuesta_intento_2 TEXT, validacion_intento_2 TEXT, fallback_plantilla INTEGER NOT NULL, origen_final TEXT NOT NULL)")
             columns = {row[1] for row in connection.execute("PRAGMA table_info(auditoria_llm)")}
             if "analysis_id" not in columns:
@@ -62,6 +64,41 @@ class StorageService:
         with sqlite3.connect(self.path) as connection:
             cursor = connection.execute("DELETE FROM analysis_results WHERE expires_at <= ?", (current,))
             return cursor.rowcount
+
+    def put_export_record(self, record: dict) -> None:
+        self.initialize()
+        fields = ("export_id", "analysis_id", "format", "indicator", "status", "created_at", "expires_at", "filename", "mime_type", "file_size", "checksum", "error_message")
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "INSERT INTO export_records(export_id, analysis_id, format, indicator, status, created_at, expires_at, filename, mime_type, file_size, checksum, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                tuple(record.get(field) for field in fields),
+            )
+
+    def update_export_record(self, export_id: str, **updates) -> None:
+        self.initialize()
+        allowed = {"status", "filename", "mime_type", "file_size", "checksum", "error_message"}
+        values = [(key, value) for key, value in updates.items() if key in allowed]
+        if not values:
+            return
+        assignments = ", ".join(f"{key} = ?" for key, _ in values)
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(f"UPDATE export_records SET {assignments} WHERE export_id = ?", tuple(value for _, value in values) + (export_id,))
+
+    def get_export_record(self, export_id: str) -> dict | None:
+        self.initialize()
+        with sqlite3.connect(self.path) as connection:
+            row = connection.execute("SELECT export_id, analysis_id, format, indicator, status, created_at, expires_at, filename, mime_type, file_size, checksum, error_message FROM export_records WHERE export_id = ?", (export_id,)).fetchone()
+        if row is None:
+            return None
+        fields = ("export_id", "analysis_id", "format", "indicator", "status", "created_at", "expires_at", "filename", "mime_type", "file_size", "checksum", "error_message")
+        return dict(zip(fields, row))
+
+    def list_export_records(self, analysis_id: str) -> list[dict]:
+        self.initialize()
+        with sqlite3.connect(self.path) as connection:
+            rows = connection.execute("SELECT export_id, analysis_id, format, indicator, status, created_at, expires_at, filename, mime_type, file_size, checksum, error_message FROM export_records WHERE analysis_id = ? ORDER BY created_at DESC", (analysis_id,)).fetchall()
+        fields = ("export_id", "analysis_id", "format", "indicator", "status", "created_at", "expires_at", "filename", "mime_type", "file_size", "checksum", "error_message")
+        return [dict(zip(fields, row)) for row in rows]
 
     def put_llm_audit(self, audit: dict) -> None:
         self.initialize()

@@ -15,6 +15,7 @@ __pycache__/
 
 # Cachés y temporales
 backend/cache/
+backend/exports/
 .pytest_cache/
 .mypy_cache/
 dist/

@@ -3,6 +3,7 @@ import json
 import uuid
 import re
 import secrets
+import hashlib
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict
 
@@ -22,6 +24,7 @@ from services.planetary_service import PlanetaryComputerProvider
 from schemas.analysis import AnalysisRequest, AnalysisResponse
 from services.stac_service import StacService
 from services.storage_service import StorageService
+from services.export_service import ArtifactStore, ExportService, EXPORT_FORMATS
 from services.weather_service import WeatherService
 from analysis.priority import calculate_priority
 from analysis.validator import validate_explanation
@@ -29,6 +32,7 @@ from schemas.explanation import ExplicacionAlerta
 
 settings = get_settings()
 storage = StorageService(settings.sqlite_file)
+artifact_store = ArtifactStore(settings)
 stac = StacService(settings)
 weather = WeatherService(settings)
 mistral = MistralService(settings)
@@ -167,6 +171,7 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
     }
     cache_key = "|".join((request.parcela_id, parcel.geometry_hash, request.fecha_inicio.isoformat(),
                            request.fecha_fin.isoformat(), canonical_parameters(params)))
+    params["artifact_key"] = hashlib.sha256(cache_key.encode()).hexdigest()[:32]
     cached = storage.get_cached_analysis(cache_key)
     if cached:
         result = json.loads(cached)
@@ -177,7 +182,7 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
             logger.exception("No se pudo persistir el análisis recuperado de caché: %s", type(error).__name__)
             raise HTTPException(status_code=503, detail="No fue posible guardar el resultado del análisis.") from error
         return {**result, "analysis_id": analysis_id}
-    context = AnalysisContext(parcel, request.parcela_id, request.fecha_inicio, request.fecha_fin, request.cultivo, params)
+    context = AnalysisContext(parcel, request.parcela_id, request.fecha_inicio, request.fecha_fin, request.cultivo, params, artifact_store.save_indices)
     try:
         result = analyze_context(context, planetary)
     except ValueError as error:
@@ -199,6 +204,14 @@ class ExplanationRequest(BaseModel):
 
     analysis_id: str
     idioma: str = "es-CO"
+
+
+class ExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    analysis_id: str
+    format: str
+    indicator: str | None = "NDVI"
 
 
 SYSTEM_EXPLANATION_PROMPT = ("Eres un asistente agronómico para pequeños productores. Explica los resultados del análisis "
@@ -306,6 +319,75 @@ def explain(request: ExplanationRequest) -> dict[str, Any]:
             "explicacion": {"origen": "plantilla" if fallback else origin, **final.model_dump()},
             "validacion": {"intento_1": attempts[0] if attempts else "no_aplico", "intento_2": attempts[1] if len(attempts) > 1 else "no_aplico", "fallback_plantilla": fallback},
             "auditoria_id": audit_id}
+
+
+def _stored_analysis_or_error(analysis_id: str) -> dict[str, Any]:
+    if not ANALYSIS_ID_RE.fullmatch(analysis_id):
+        raise HTTPException(status_code=422, detail="analysis_id no tiene un formato válido.")
+    retrieval_status, stored = storage.get_analysis_result(analysis_id)
+    if retrieval_status == "not_found":
+        raise HTTPException(status_code=404, detail="El análisis solicitado no existe.")
+    if retrieval_status == "expired":
+        raise HTTPException(status_code=410, detail="El análisis solicitado expiró; ejecuta un nuevo análisis.")
+    if retrieval_status != "ok" or stored is None:
+        raise HTTPException(status_code=500, detail="El resultado del análisis no está disponible.")
+    try:
+        stored["result"] = AnalysisResponse.model_validate(stored["result"]).model_dump()
+    except Exception as error:
+        logger.error("Resultado %s incompatible para exportación: %s", analysis_id, type(error).__name__)
+        raise HTTPException(status_code=500, detail="El resultado del análisis no es compatible.") from error
+    return stored
+
+
+@app.get("/analisis/{analysis_id}/exportaciones")
+def list_exports(analysis_id: str) -> dict[str, Any]:
+    stored = _stored_analysis_or_error(analysis_id)
+    service = ExportService(settings, storage)
+    return {"analysis_id": analysis_id, "available_formats": service.available_formats(stored["result"]),
+            "exports": storage.list_export_records(analysis_id)}
+
+
+@app.post("/exportaciones")
+def create_export(request: ExportRequest) -> dict[str, Any]:
+    stored = _stored_analysis_or_error(request.analysis_id)
+    if request.format not in EXPORT_FORMATS:
+        raise HTTPException(status_code=422, detail="Formato de exportación no permitido.")
+    service = ExportService(settings, storage)
+    record = service.create(request.analysis_id, stored, request.format, request.indicator)
+    return record
+
+
+@app.get("/exportaciones/{export_id}")
+def export_status(export_id: str) -> dict[str, Any]:
+    if not ANALYSIS_ID_RE.fullmatch(export_id):
+        raise HTTPException(status_code=422, detail="export_id no tiene un formato válido.")
+    record = storage.get_export_record(export_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="La exportación solicitada no existe.")
+    if datetime.fromisoformat(record["expires_at"]) <= datetime.now(timezone.utc):
+        storage.update_export_record(export_id, status="expired")
+        record["status"] = "expired"
+        if record.get("filename"):
+            try:
+                ExportService(settings, storage).file_path(record).unlink(missing_ok=True)
+            except ValueError:
+                logger.error("Ruta inválida al limpiar la exportación expirada %s", export_id)
+    return record
+
+
+@app.get("/exportaciones/{export_id}/descargar")
+def download_export(export_id: str):
+    record = export_status(export_id)
+    if record["status"] != "completed":
+        raise HTTPException(status_code=410 if record["status"] == "expired" else 409, detail="La exportación no está disponible para descarga.")
+    service = ExportService(settings, storage)
+    try:
+        path = service.file_path(record)
+    except ValueError as error:
+        raise HTTPException(status_code=500, detail="La ruta de exportación no es válida.") from error
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="El archivo de exportación ya no existe.")
+    return FileResponse(path, media_type=record["mime_type"], filename=record["filename"])
 
 
 @app.post("/admin/check/{dependency}")

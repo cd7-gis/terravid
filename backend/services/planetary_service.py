@@ -126,7 +126,7 @@ class PlanetaryComputerProvider:
                 return target_height, target_width
 
     def _read_asset(self, item, key: str, geometry: Any, resolution_m: int, overview_level: int | None,
-                    params_hash: str, reference_shape: tuple[int, int] | None = None):
+                    params_hash: str, reference_shape: tuple[int, int] | None = None, return_metadata: bool = False):
         href = self._asset_href(item, key)
         bbox_hash = hashlib.sha256(repr(tuple(round(value, 6) for value in geometry.bounds)).encode()).hexdigest()[:16]
         resampling_name = "nearest" if key == "SCL" else "bilinear"
@@ -136,8 +136,9 @@ class PlanetaryComputerProvider:
         if cache_path.exists() and metadata_path.exists():
             try:
                 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-                if metadata.get("cache_key") == cache_key:
-                    return np.load(cache_path, allow_pickle=False)
+                if metadata.get("cache_key") == cache_key and (not return_metadata or metadata.get("crs")):
+                    loaded = np.load(cache_path, allow_pickle=False)
+                    return (loaded, metadata) if return_metadata else loaded
             except (OSError, ValueError, TypeError):
                 pass
             cache_path.unlink(missing_ok=True)
@@ -195,9 +196,12 @@ class PlanetaryComputerProvider:
         temporary = cache_path.with_suffix(".tmp.npy")
         np.save(temporary, data, allow_pickle=False)
         temporary.replace(cache_path)
-        metadata_path.write_text(json.dumps({"cache_key": cache_key, "cache_schema_version": CACHE_SCHEMA_VERSION,
-                                             "shape": list(data.shape), "dtype": str(data.dtype)}), encoding="utf-8")
-        return data
+        serialized_metadata = {"cache_key": cache_key, "cache_schema_version": CACHE_SCHEMA_VERSION,
+                               "shape": list(data.shape), "dtype": str(data.dtype), "crs": source.crs.to_string(),
+                               "transform": list(output_transform), "width": int(target_width), "height": int(target_height),
+                               "bounds": list(rasterio.transform.array_bounds(target_height, target_width, output_transform))}
+        metadata_path.write_text(json.dumps(serialized_metadata), encoding="utf-8")
+        return (data, serialized_metadata) if return_metadata else data
 
     def optical_observations(self, geometry: Any, start: date, end: date, resolution_m: int | dict[str, int] = 40) -> list[dict[str, Any]]:
         items = self._items(geometry, start, end, "sentinel-2-l2a")
@@ -219,7 +223,7 @@ class PlanetaryComputerProvider:
                 logger.error("Escena %s no pudo obtener la grilla B04: %s: %s", item.id, type(error).__name__, error)
                 return None
             logger.info("Escena %s: grilla de referencia B04 shape=%s", item.id, reference_shape)
-            tasks = {key: (lambda key=key: self._read_asset(item, key, geometry, 10, None, params_hash, reference_shape)) for key in REQUIRED_ASSETS}
+            tasks = {key: (lambda key=key: self._read_asset(item, key, geometry, 10, None, params_hash, reference_shape, True)) for key in REQUIRED_ASSETS}
             data, diagnostics = execute_with_timeout(tasks, self.settings.analysis_download_workers, self.settings.analysis_download_timeout_seconds)
             incomplete_count = len(diagnostics["expired"]) + len(diagnostics["cancelled"]) + len(diagnostics["failed"])
             if incomplete_count:
@@ -227,12 +231,14 @@ class PlanetaryComputerProvider:
             if incomplete_count / len(REQUIRED_ASSETS) > 0.30 or set(data) != set(REQUIRED_ASSETS):
                 logger.warning("Escena %s marcada incompleta", item.id)
                 return None
-            scl_values, scl_counts = np.unique(data["SCL"], return_counts=True)
+            grid_metadata = data["B04"][1]
+            arrays = {key: value[0] for key, value in data.items()}
+            scl_values, scl_counts = np.unique(arrays["SCL"], return_counts=True)
             logger.info("Escena %s: distribución SCL=%s", item.id,
                         dict(zip(scl_values.astype(int).tolist(), scl_counts.astype(int).tolist())))
             observed = item.datetime.date().isoformat() if item.datetime else item.properties.get("datetime", "")[:10]
-            return {"date": observed, "scene_id": item.id, "bands": {key: data[key] for key in REQUIRED_ASSETS if key != "SCL"},
-                    "scl": data["SCL"], "cloud_cover": item.properties.get("eo:cloud_cover")}
+            return {"date": observed, "scene_id": item.id, "bands": {key: arrays[key] for key in REQUIRED_ASSETS if key != "SCL"},
+                    "scl": arrays["SCL"], "grid_metadata": grid_metadata, "cloud_cover": item.properties.get("eo:cloud_cover")}
 
         executor = ThreadPoolExecutor(max_workers=self.settings.analysis_download_workers)
         try:

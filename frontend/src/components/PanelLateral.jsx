@@ -4,6 +4,7 @@ import SemaforoPrioridad from "./SemaforoPrioridad";
 import AgroTipsContext from "./AgroTipsContext";
 import TechnicalInterpretation from "./TechnicalInterpretation";
 import ProfessionalOrientation from "./ProfessionalOrientation";
+import ExportPanel from "./ExportPanel";
 
 const shown = (v, t) => v === null || v === undefined ? t("unavailable") : typeof v === "number" ? v.toFixed(3) : v;
 const sourceWith = (analysis, term) => (analysis?.fuentes || []).find((source) => String(source?.fuente || "").toLowerCase().includes(term));
@@ -31,6 +32,7 @@ export default function PanelLateral({ analysis, explanation, error, language, t
       </section>
       {exp ? <section className="recommendation-details">{originLabel(exp.origen, language) && <small className="explanation-origin">{originLabel(exp.origen, language)}</small>}{exp.factores_explicados?.length > 0 && <ul>{exp.factores_explicados.map((factor) => <li key={factor}>{factor}</li>)}</ul>}<BotonVoz text={speech} language={language} t={t} /></section> : <div className="alert">{t("errors.explanation")}</div>}
       <AgroTipsContext analysis={analysis} language={language} onOpen={onNavigate} />
+      <ExportPanel analysisId={analysis.analysis_id} language={language} t={t} />
       </section>
       <div className="result-detail-grid"><div className="result-primary">
         <TechnicalInterpretation analysis={analysis} language={language} t={t} />

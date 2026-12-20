@@ -85,3 +85,7 @@ The `POST /analizar` response keeps its existing fields and adds `analysis_id`. 
 ```
 
 SQLite auditing links every explanation to its `analysis_id`. A missing analysis returns `404`, an expired one returns `410`, and an invalid identifier returns `422`.
+
+## Export results
+
+Analyses with raster artifacts can be exported as PNG or GeoTIFF; every persisted result can generate CSV and PDF. Exports are requested with `analysis_id` and downloaded from the backend. See the [export documentation](docs/EXPORTS.md) for endpoints and limitations.

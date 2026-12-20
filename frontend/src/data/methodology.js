@@ -4,6 +4,12 @@ const references = [
   { label: "Huete (1988) — A Soil-Adjusted Vegetation Index", url: "https://doi.org/10.1016/0034-4257(88)90106-X" },
   { label: "Huete et al. (2002) — MODIS vegetation indices", url: "https://doi.org/10.1016/S0034-4257(02)00096-2" },
   { label: "Copernicus Sentinel-2 mission", url: "https://sentinel.esa.int/web/sentinel/missions/sentinel-2" },
+  { label: "Copernicus Data Space — Sentinel-2", url: "https://dataspace.copernicus.eu/data-collections/copernicus-sentinel-missions/sentinel-2" },
+  { label: "MapBiomas Colombia — cobertura y uso del suelo", url: "https://colombia.mapbiomas.org/iniciativas-y-productos/cobertura-y-uso-del-suelo/" },
+  { label: "IGAC — datos abiertos geoespaciales", url: "https://www.igac.gov.co/datos-abiertos" },
+  { label: "Copernicus DEM — documentación del modelo global", url: "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM" },
+  { label: "IDEAM — información hidrológica y meteorológica", url: "https://www.ideam.gov.co/" },
+  { label: "Servicio Geológico Colombiano — geología e hidrogeología", url: "https://www.sgc.gov.co/" },
 ];
 
 export const methodologyContent = {

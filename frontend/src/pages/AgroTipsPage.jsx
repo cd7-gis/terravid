@@ -1,3 +1,33 @@
+import inspectPlotImage from "../assets/tips/inspect-plot.svg";
+import runoffImage from "../assets/tips/runoff.svg";
+import soilCoverImage from "../assets/tips/soil-cover.svg";
+import plantingPlanImage from "../assets/tips/planting-plan.svg";
+import compostImage from "../assets/tips/compost.svg";
+import biodiversityImage from "../assets/tips/biodiversity.svg";
+import localFoodImage from "../assets/tips/local-food.svg";
+import repairImage from "../assets/tips/repair.svg";
+import greenSpaceImage from "../assets/tips/green-space.svg";
+import observeNatureImage from "../assets/tips/observe-nature.svg";
+
+const tipImages = [soilCoverImage, compostImage, biodiversityImage, runoffImage, localFoodImage, repairImage, greenSpaceImage, observeNatureImage];
+const routeImages = [inspectPlotImage, runoffImage, soilCoverImage, plantingPlanImage];
+const territorialSources = {
+  es: [
+    ["MapBiomas Colombia", "Cobertura y uso anual del suelo a 30 m; sirve como contexto y debe contrastarse en predios pequeños.", "https://colombia.mapbiomas.org/iniciativas-y-productos/cobertura-y-uso-del-suelo/"],
+    ["IGAC · datos abiertos", "Cartografía oficial y datos geográficos de Colombia; la escala y fecha dependen del producto consultado.", "https://www.igac.gov.co/datos-abiertos"],
+    ["Copernicus DEM GLO-30", "Modelo digital de superficie global de 30 m para contexto de elevación; no es un levantamiento topográfico predial.", "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM"],
+    ["IDEAM", "Fuente institucional para información hidrológica y meteorológica; la disponibilidad debe comprobarse por producto.", "https://www.ideam.gov.co/"],
+    ["Servicio Geológico Colombiano", "Fuente institucional para geología e hidrogeología; potencial regional no equivale a agua disponible en el predio.", "https://www.sgc.gov.co/"],
+  ],
+  en: [
+    ["MapBiomas Colombia", "Annual 30 m land-cover and land-use maps; they provide context and should be checked against small plots.", "https://colombia.mapbiomas.org/iniciativas-y-productos/cobertura-y-uso-del-suelo/"],
+    ["IGAC · open data", "Official Colombian geographic data; scale and date depend on the selected product.", "https://www.igac.gov.co/datos-abiertos"],
+    ["Copernicus DEM GLO-30", "A 30 m global digital surface model for elevation context; it is not a plot-level survey.", "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM"],
+    ["IDEAM", "Institutional source for hydrological and meteorological information; availability must be checked per product.", "https://www.ideam.gov.co/"],
+    ["Colombian Geological Survey", "Institutional source for geology and hydrogeology; regional potential does not prove water availability on a plot.", "https://www.sgc.gov.co/"],
+  ],
+};
+
 const content = {
   es: {
     title: "AgroTIPs — Pequeñas acciones, grandes cambios",
@@ -41,11 +71,12 @@ const content = {
 
 export default function AgroTipsPage({ t, language }) {
   const copy = content[language === "en" ? "en" : "es"];
+  const sources = [...copy.sources, ...territorialSources[language === "en" ? "en" : "es"]];
   return <main className="info-page agrotips-page">
-    <div className="page-heading"><span className="eyebrow">TerraVida · Climate adaptation</span><h1>{copy.title}</h1><p>{copy.intro}</p></div>
-    <section className="action-route-section"><h2>{copy.actionTitle}</h2><div className="route-grid">{copy.actions.map(([title, text], index) => <article className="route-card" key={title}><span className="route-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span><h3>{title}</h3><p>{text}</p></article>)}</div></section>
-    <section className="tips-section"><div className="section-heading"><h2>{language === "en" ? "Practical tips" : "Consejos prácticos"}</h2><p>{language === "en" ? "A small, curated catalogue with context—not a universal prescription." : "Un catálogo pequeño y seleccionado, con contexto; no son prescripciones universales."}</p></div><div className="tips-grid">{copy.tips.map(([category, title, text, action, difficulty]) => <article className="tip-card" key={title}><span className="eyebrow">{category}</span><h3>{title}</h3><p>{text}</p><strong>{action}</strong><small>{difficulty}</small></article>)}</div></section>
-    <section className="source-section"><h2>{copy.sourceTitle}</h2><div className="source-list">{copy.sources.map(([title, text, url]) => <article className="source-card" key={title}><h3>{title}</h3><p>{text}</p><a href={url} target="_blank" rel="noreferrer">{language === "en" ? "Open source" : "Consultar fuente oficial"} ↗</a></article>)}</div></section>
+    <div className="page-heading"><span className="eyebrow">TerraVida · {language === "en" ? "Climate adaptation" : "Adaptación climática"}</span><h1>{copy.title}</h1><p>{copy.intro}</p></div>
+    <section className="action-route-section"><h2>{copy.actionTitle}</h2><div className="route-grid">{copy.actions.map(([title, text], index) => <article className="route-card" key={title}><img className="tip-image route-image" src={routeImages[index]} alt="" aria-hidden="true" /><span className="route-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span><h3>{title}</h3><p>{text}</p></article>)}</div></section>
+    <section className="tips-section"><div className="section-heading"><h2>{language === "en" ? "Practical tips" : "Consejos prácticos"}</h2><p>{language === "en" ? "A small, curated catalogue with context—not a universal prescription." : "Un catálogo pequeño y seleccionado, con contexto; no son prescripciones universales."}</p></div><div className="tips-grid">{copy.tips.map(([category, title, text, action, difficulty], index) => <article className="tip-card" key={title}><img className="tip-image" src={tipImages[index]} alt="" aria-hidden="true" /><span className="eyebrow">{category}</span><h3>{title}</h3><p>{text}</p><strong>{action}</strong><small>{difficulty}</small></article>)}</div></section>
+    <section className="source-section"><h2>{copy.sourceTitle}</h2><div className="source-list">{sources.map(([title, text, url]) => <article className="source-card" key={title}><h3>{title}</h3><p>{text}</p><a href={url} target="_blank" rel="noreferrer">{language === "en" ? "Open source" : "Consultar fuente oficial"} ↗</a></article>)}</div></section>
     <div className="support-note"><strong>{copy.disclaimer}</strong><p>{copy.credit}</p></div>
   </main>;
 }

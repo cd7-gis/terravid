@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   constructor(message, { kind = "http", status = null, detail = null } = {}) {
@@ -29,6 +29,7 @@ async function post(path, body) {
 
 export const analyzePlot = (payload) => post("/analizar", payload);
 export const explainAnalysis = (payload) => post("/explicar", payload);
+export const askAnalysis = (analysisId, payload) => post(`/analisis/${encodeURIComponent(analysisId)}/preguntar`, payload);
 export const createParcel = (payload) => post("/parcelas", payload);
 export const listParcels = () => get("/parcelas");
 export const getParcel = (parcelId) => get(`/parcelas/${encodeURIComponent(parcelId)}`);

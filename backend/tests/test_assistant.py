@@ -1,0 +1,108 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from schemas.assistant import AssistantResponse
+from services.storage_service import StorageService
+
+
+def sample_result():
+    return {"parcela_id": "assistant-plot", "area_hectareas": 1.0, "fecha_ultima_observacion": "2026-12-18",
+            "porcentaje_pixeles_validos": 90.0, "calidad_datos": "suficiente", "ndvi_medio": 0.8,
+            "gndvi_medio": 0.7, "ndre_medio": 0.6, "evi_medio": 0.65, "vci_medio": None,
+            "anomalia_ndvi_porcentaje": None, "precipitacion_30_dias": 100.0, "precipitacion_60_dias": 200.0,
+            "precipitacion_90_dias": 300.0, "respaldo_radar": False, "indicadores_radar": None,
+            "fuentes": [{"fuente": "AWS Earth Search", "coleccion": "sentinel-2-l2a"}], "limitaciones": ["Falta una referencia histórica suficiente."],
+            "parametros_analisis": {"version_algoritmo": "m2.1.0"}}
+
+
+class FakeGemini:
+    def __init__(self, response=None, error=None):
+        self.response = response
+        self.error = error
+
+    def is_available(self):
+        return True
+
+    def complete_assistant(self, *args, **kwargs):
+        if self.error:
+            raise self.error
+        return self.response
+
+
+def setup(monkeypatch, tmp_path, gemini):
+    import main
+    storage = StorageService(Path(tmp_path) / "assistant.sqlite3")
+    created = datetime.now(timezone.utc)
+    storage.put_analysis_result("a" * 32, "assistant-plot", sample_result(), created, created + timedelta(hours=1), parcel_version_id="v" * 24, geometry_hash="h" * 64)
+    monkeypatch.setattr(main, "storage", storage)
+    monkeypatch.setattr(main, "gemini", gemini)
+    return TestClient(main.app), storage
+
+
+def test_assistant_uses_stored_analysis_and_audits(monkeypatch, tmp_path):
+    response = AssistantResponse(respuesta="La observación disponible debe revisarse junto con la fecha.", evidencias_utilizadas=["H1", "H4"], que_observar_en_campo=["Compara la zona con el terreno."], limitaciones=["Falta historia."], que_no_puede_concluir=["No confirma una enfermedad."])
+    client, storage = setup(monkeypatch, tmp_path, FakeGemini(response=response))
+    result = client.post("/analisis/" + "a" * 32 + "/preguntar", json={"pregunta": "¿Qué debería revisar en campo?", "idioma": "es-CO"})
+    assert result.status_code == 200
+    body = result.json()
+    assert body["origen"] == "gemini"
+    assert body["validacion"] == "accepted"
+    assert body["datos_utilizados"]["geometry_hash"] == "h" * 64
+    assert storage.get_assistant_query(body["query_id"])["analysis_id"] == "a" * 32
+
+
+def test_assistant_rejects_unknown_analysis(monkeypatch, tmp_path):
+    client, _ = setup(monkeypatch, tmp_path, FakeGemini(error=RuntimeError("not used")))
+    assert client.post("/analisis/" + "b" * 32 + "/preguntar", json={"pregunta": "¿Qué observó?"}).status_code == 404
+
+
+def test_assistant_falls_back_when_provider_fails(monkeypatch, tmp_path):
+    client, _ = setup(monkeypatch, tmp_path, FakeGemini(error=RuntimeError("timeout")))
+    result = client.post("/analisis/" + "a" * 32 + "/preguntar", json={"pregunta": "¿Qué significan estos resultados?", "idioma": "en"})
+    assert result.status_code == 200
+    assert result.json()["origen"] == "plantilla"
+    assert result.json()["estado"] == "alternativa_determinista"
+
+
+def test_assistant_rejects_invalid_evidence_and_uses_fallback(monkeypatch, tmp_path):
+    response = AssistantResponse(respuesta="La parcela tiene una enfermedad.", evidencias_utilizadas=["NO_EXISTE"])
+    client, _ = setup(monkeypatch, tmp_path, FakeGemini(response=response))
+    result = client.post("/analisis/" + "a" * 32 + "/preguntar", json={"pregunta": "¿Qué observó?"})
+    assert result.status_code == 200
+    assert result.json()["origen"] == "plantilla"
+
+
+def test_assistant_keeps_two_analysis_contexts_isolated(monkeypatch, tmp_path):
+    import main
+    storage = StorageService(Path(tmp_path) / "two-analysis.sqlite3")
+    created = datetime.now(timezone.utc)
+    first = "a" * 32
+    second = "b" * 32
+    first_result = sample_result() | {"parcela_id": "plot-a", "ndvi_medio": 0.81}
+    second_result = sample_result() | {"parcela_id": "plot-b", "ndvi_medio": 0.21}
+    storage.put_analysis_result(first, "plot-a", first_result, created, created + timedelta(hours=1), parcel_version_id="v" * 24, geometry_hash="a" * 64)
+    storage.put_analysis_result(second, "plot-b", second_result, created, created + timedelta(hours=1), parcel_version_id="w" * 24, geometry_hash="b" * 64)
+    response = AssistantResponse(respuesta="Revisa la fecha y la zona observada.", evidencias_utilizadas=["H1"], que_observar_en_campo=["Compara la zona con el campo."], limitaciones=[], que_no_puede_concluir=[])
+    monkeypatch.setattr(main, "storage", storage)
+    monkeypatch.setattr(main, "gemini", FakeGemini(response=response))
+    client = TestClient(main.app)
+    first_body = client.post(f"/analisis/{first}/preguntar", json={"pregunta": "¿Qué observó?"}).json()
+    second_body = client.post(f"/analisis/{second}/preguntar", json={"pregunta": "¿Qué observó?"}).json()
+    assert first_body["analysis_id"] == first
+    assert second_body["analysis_id"] == second
+    assert first_body["datos_utilizados"]["parcela_id"] == "plot-a"
+    assert second_body["datos_utilizados"]["parcela_id"] == "plot-b"
+    assert first_body["datos_utilizados"]["facts"]["H1"] != second_body["datos_utilizados"]["facts"]["H1"]
+    assert storage.get_assistant_query(first_body["query_id"])["analysis_id"] == first
+    assert storage.get_assistant_query(second_body["query_id"])["analysis_id"] == second
+
+
+def test_assistant_validator_allows_numbers_from_trusted_date_facts(monkeypatch, tmp_path):
+    response = AssistantResponse(respuesta="La observación del 18 de diciembre debe compararse con el campo.", evidencias_utilizadas=["H1"], que_observar_en_campo=["Revisa la zona observada."], limitaciones=[], que_no_puede_concluir=[])
+    client, _ = setup(monkeypatch, tmp_path, FakeGemini(response=response))
+    result = client.post("/analisis/" + "a" * 32 + "/preguntar", json={"pregunta": "¿Qué observó?"})
+    assert result.status_code == 200
+    assert result.json()["origen"] == "gemini"
+    assert result.json()["validacion"] == "accepted"

@@ -6,12 +6,13 @@ export default function ExportPanel({ analysisId, language, t }) {
   const copy = exportTranslations[language === "en" ? "en" : "es"];
   const [options, setOptions] = useState([]);
   const [indicator, setIndicator] = useState("NDVI");
+  const [availableIndicators, setAvailableIndicators] = useState(["NDVI", "GNDVI", "NDRE", "EVI"]);
   const [busy, setBusy] = useState(null);
   const [message, setMessage] = useState("");
   useEffect(() => {
     let active = true;
     if (!analysisId) return undefined;
-    getExportOptions(analysisId).then((data) => { if (active) setOptions(data.available_formats || []); }).catch(() => { if (active) setMessage(copy.unavailable); });
+    getExportOptions(analysisId).then((data) => { if (active) { const indicators = data.available_indicators || ["NDVI", "GNDVI", "NDRE", "EVI"]; setOptions(data.available_formats || []); setAvailableIndicators(indicators); setIndicator((current) => indicators.includes(current) ? current : (indicators.includes("RGB") ? "RGB" : indicators[0])); } }).catch(() => { if (active) setMessage(copy.unavailable); });
     return () => { active = false; };
   }, [analysisId, language]);
   const label = (format) => ({ png: copy.png, geotiff: copy.geotiff, pdf: copy.pdf, csv: copy.csv }[format] || format);
@@ -30,5 +31,6 @@ export default function ExportPanel({ analysisId, language, t }) {
   };
   if (!analysisId) return null;
   const rasterOptions = options.some((option) => option.format === "png" || option.format === "geotiff");
-  return <section className="export-panel" aria-labelledby="export-title"><h2 id="export-title">{copy.title}</h2><p>{copy.intro}</p>{rasterOptions && <label className="export-indicator">{copy.selectIndicator}<select value={indicator} onChange={(event) => setIndicator(event.target.value)} disabled={Boolean(busy)}><option>NDVI</option><option>GNDVI</option><option>NDRE</option><option>EVI</option></select></label>}<div className="export-options">{options.map((option) => <button type="button" className="export-option" key={option.format} disabled={Boolean(busy)} onClick={() => start(option.format)}><strong>{busy === option.format ? copy.generating : label(option.format)}</strong><span>{copy.descriptions[option.format]}</span></button>)}</div>{message && <p className="export-message" role="status">{message}</p>}</section>;
+  const hasRgb = availableIndicators.includes("RGB");
+  return <section className="export-panel" aria-labelledby="export-title"><h2 id="export-title">{copy.title}</h2><p>{copy.intro}</p>{rasterOptions && <label className="export-indicator">{copy.selectIndicator}<select value={indicator} onChange={(event) => setIndicator(event.target.value)} disabled={Boolean(busy)}>{availableIndicators.map((item) => <option key={item} value={item}>{item === "RGB" ? copy.rgb : item}</option>)}</select></label>}{rasterOptions && !hasRgb && <p className="export-message" role="status">{copy.rgbUnavailable}</p>}<div className="export-options">{options.map((option) => <button type="button" className="export-option" key={option.format} disabled={Boolean(busy)} onClick={() => start(option.format)}><strong>{busy === option.format ? copy.generating : label(option.format)}</strong><span>{copy.descriptions[option.format]}</span></button>)}</div>{message && <p className="export-message" role="status">{message}</p>}</section>;
 }

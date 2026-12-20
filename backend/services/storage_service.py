@@ -24,6 +24,8 @@ class StorageService:
             connection.execute("CREATE TABLE IF NOT EXISTS export_records (export_id TEXT PRIMARY KEY, analysis_id TEXT NOT NULL, format TEXT NOT NULL, indicator TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, filename TEXT, mime_type TEXT, file_size INTEGER, checksum TEXT, error_message TEXT)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_export_records_analysis ON export_records(analysis_id)")
             connection.execute("CREATE TABLE IF NOT EXISTS auditoria_llm (id TEXT PRIMARY KEY, parcela_id TEXT NOT NULL, fecha TEXT NOT NULL, prioridad_calculada TEXT NOT NULL, contexto_hechos_json TEXT NOT NULL, respuesta_intento_1 TEXT, validacion_intento_1 TEXT, respuesta_intento_2 TEXT, validacion_intento_2 TEXT, fallback_plantilla INTEGER NOT NULL, origen_final TEXT NOT NULL)")
+            connection.execute("CREATE TABLE IF NOT EXISTS assistant_queries (query_id TEXT PRIMARY KEY, analysis_id TEXT NOT NULL, parcela_id TEXT NOT NULL, parcel_version_id TEXT, question TEXT NOT NULL, provider_requested TEXT NOT NULL, provider_used TEXT NOT NULL, call_status TEXT NOT NULL, validation_status TEXT NOT NULL, evidence_json TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL, latency_ms INTEGER)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_assistant_queries_analysis ON assistant_queries(analysis_id, created_at)")
             columns = {row[1] for row in connection.execute("PRAGMA table_info(auditoria_llm)")}
             if "analysis_id" not in columns:
                 connection.execute("ALTER TABLE auditoria_llm ADD COLUMN analysis_id TEXT")
@@ -203,6 +205,24 @@ class StorageService:
         self.initialize()
         with sqlite3.connect(self.path) as connection:
             return connection.execute("SELECT id, parcela_id, prioridad_calculada, fallback_plantilla, origen_final, analysis_id FROM auditoria_llm WHERE id = ?", (audit_id,)).fetchone()
+
+    def put_assistant_query(self, record: dict) -> None:
+        self.initialize()
+        fields = ("query_id", "analysis_id", "parcela_id", "parcel_version_id", "question", "provider_requested", "provider_used", "call_status", "validation_status", "evidence_json", "result_json", "created_at", "latency_ms")
+        with sqlite3.connect(self.path) as connection:
+            connection.execute("INSERT INTO assistant_queries(query_id, analysis_id, parcela_id, parcel_version_id, question, provider_requested, provider_used, call_status, validation_status, evidence_json, result_json, created_at, latency_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tuple(record.get(field) for field in fields))
+
+    def get_assistant_query(self, query_id: str) -> dict | None:
+        self.initialize()
+        with sqlite3.connect(self.path) as connection:
+            row = connection.execute("SELECT query_id, analysis_id, parcela_id, parcel_version_id, question, provider_requested, provider_used, call_status, validation_status, evidence_json, result_json, created_at, latency_ms FROM assistant_queries WHERE query_id = ?", (query_id,)).fetchone()
+        if row is None:
+            return None
+        fields = ("query_id", "analysis_id", "parcela_id", "parcel_version_id", "question", "provider_requested", "provider_used", "call_status", "validation_status", "evidence_json", "result_json", "created_at", "latency_ms")
+        record = dict(zip(fields, row))
+        record["evidences_utilizadas"] = json.loads(record.pop("evidence_json"))
+        record["result"] = json.loads(record.pop("result_json"))
+        return record
 
     def get_cached_analysis(self, cache_key: str, ttl_seconds: int = 86_400) -> str | None:
         self.initialize()

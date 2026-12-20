@@ -46,3 +46,4 @@ class AnalysisResponse(BaseModel):
     fuentes: list[dict[str, Any]]
     limitaciones: list[str]
     parametros_analisis: dict[str, Any]
+    territorial_context: dict[str, Any] | None = None

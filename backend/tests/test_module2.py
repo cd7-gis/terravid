@@ -12,7 +12,7 @@ from services.geospatial_service import validate_parcel
 from services.storage_service import StorageService
 from services.analysis_service import _period_precipitation
 from services.analysis_service import adaptive_resolution, resolution_metadata
-from services.planetary_service import asset_cache_key, execute_with_timeout
+from services.planetary_service import asset_cache_key, execute_with_timeout, normalized_geometry_hash
 
 
 def rectangle(lon, lat, width, height):
@@ -163,4 +163,14 @@ def test_analyze_endpoint_returns_vci_and_precipitation(monkeypatch, tmp_path):
     assert body["precipitacion_30_dias"] == 0.0
     assert body["parametros_analisis"]["escenas_candidatas"] == 40
     assert body["parametros_analisis"]["observaciones_validas"] == 13
-    assert body["parametros_analisis"]["version_algoritmo"] == "m2.1.0"
+    assert body["parametros_analisis"]["version_algoritmo"] == "m2.2.0"
+
+
+def test_cache_geometry_hash_distinguishes_same_bbox_different_shapes():
+    first = {"type": "Polygon", "coordinates": [[[-75.651, 4.979], [-75.650, 4.979],
+        [-75.650, 4.980], [-75.651, 4.980], [-75.651, 4.979]]]}
+    second = {"type": "Polygon", "coordinates": [[[-75.651, 4.979], [-75.6505, 4.979],
+        [-75.6505, 4.9795], [-75.650, 4.980], [-75.651, 4.980], [-75.651, 4.979]]]}
+    from shapely.geometry import shape
+    assert shape(first).bounds == shape(second).bounds
+    assert normalized_geometry_hash(shape(first)) != normalized_geometry_hash(shape(second))

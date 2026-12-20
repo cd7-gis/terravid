@@ -32,16 +32,38 @@ from config import Settings
 
 logger = logging.getLogger(__name__)
 REQUIRED_ASSETS = ("B02", "B03", "B04", "B05", "B08", "B8A", "SCL")
-CACHE_SCHEMA_VERSION = "2"
+CACHE_SCHEMA_VERSION = "3"
+ALGORITHM_VERSION = "m2.2.0"
+
+
+def normalized_geometry_hash(geometry: Any) -> str:
+    """Hash the complete normalized geometry, not only its bounding box."""
+    payload = json.dumps(mapping(geometry), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def asset_grid_signature(item: Any, key: str) -> str:
+    """Capture STAC projection metadata that defines an asset's native grid."""
+    names = {"B02": ("blue", "B02"), "B03": ("green", "B03"), "B04": ("red", "B04"),
+             "B05": ("rededge1", "B05"), "B08": ("nir", "B08"), "B8A": ("nir08", "B8A"),
+             "B12": ("swir22", "B12"), "SCL": ("scl", "SCL"), "vv": ("vv",), "vh": ("vh",)}
+    asset = next((item.assets[name] for name in names[key] if name in item.assets), None)
+    if asset is None:
+        raise KeyError(key)
+    fields = getattr(asset, "extra_fields", {}) or {}
+    projection = {name: fields.get(name) for name in ("proj:epsg", "proj:shape", "proj:transform", "proj:bbox")}
+    projection["href"] = asset.href
+    return hashlib.sha256(json.dumps(projection, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")).hexdigest()[:32]
 
 
 def asset_cache_key(scene_id: str, band: str, bbox_hash: str, resolution_m: int,
                     crs_destino: str, metodo_remuestreo: str, version_algoritmo: str,
                     parametros_cientificos_hash: str,
-                    cache_schema_version: str = CACHE_SCHEMA_VERSION) -> str:
+                    cache_schema_version: str = CACHE_SCHEMA_VERSION,
+                    grid_signature: str = "") -> str:
     return "|".join((scene_id, band, bbox_hash, str(resolution_m), crs_destino,
                      metodo_remuestreo, version_algoritmo, parametros_cientificos_hash,
-                     cache_schema_version))
+                     grid_signature, cache_schema_version))
 
 
 def execute_with_timeout(tasks: dict[str, Callable[[], Any]], max_workers: int, timeout_seconds: float) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -129,9 +151,11 @@ class PlanetaryComputerProvider:
     def _read_asset(self, item, key: str, geometry: Any, resolution_m: int, overview_level: int | None,
                     params_hash: str, reference_shape: tuple[int, int] | None = None, return_metadata: bool = False):
         href = self._asset_href(item, key)
-        bbox_hash = hashlib.sha256(repr(tuple(round(value, 6) for value in geometry.bounds)).encode()).hexdigest()[:16]
+        geometry_hash = normalized_geometry_hash(geometry)
+        grid_signature = asset_grid_signature(item, key)
         resampling_name = "nearest" if key == "SCL" else "bilinear"
-        cache_key = asset_cache_key(item.id, key, bbox_hash, resolution_m, "EPSG:9377", resampling_name, "m2.1.0", params_hash)
+        cache_key = asset_cache_key(item.id, key, geometry_hash, resolution_m, "EPSG:9377", resampling_name,
+                                    ALGORITHM_VERSION, params_hash, grid_signature=grid_signature)
         cache_path = self.cache_dir / f"{hashlib.sha256(cache_key.encode()).hexdigest()[:32]}.npy"
         metadata_path = cache_path.with_suffix(".json")
         if cache_path.exists() and metadata_path.exists():
@@ -169,7 +193,7 @@ class PlanetaryComputerProvider:
                 window = window.intersection(Window(0, 0, source.width, source.height))
                 if window.width <= 0 or window.height <= 0:
                     raise ValueError(f"Ventana vacía para activo {key}.")
-                target_resolution = 10 / 111_320 if source.crs.is_geographic else 10
+                target_resolution = resolution_m / 111_320 if source.crs.is_geographic else resolution_m
                 target_height, target_width = reference_shape or (
                     int((top - bottom) / target_resolution), int((right - left) / target_resolution))
                 if target_width <= 0 or target_height <= 0:
@@ -198,6 +222,9 @@ class PlanetaryComputerProvider:
         np.save(temporary, data, allow_pickle=False)
         temporary.replace(cache_path)
         serialized_metadata = {"cache_key": cache_key, "cache_schema_version": CACHE_SCHEMA_VERSION,
+                               "geometry_hash": geometry_hash, "grid_signature": grid_signature,
+                               "algorithm_version": ALGORITHM_VERSION, "resolution_m": resolution_m,
+                               "resampling": resampling_name,
                                "shape": list(data.shape), "dtype": str(data.dtype), "crs": source.crs.to_string(),
                                "transform": list(output_transform), "width": int(target_width), "height": int(target_height),
                                "bounds": list(rasterio.transform.array_bounds(target_height, target_width, output_transform))}
@@ -224,7 +251,12 @@ class PlanetaryComputerProvider:
                 logger.error("Escena %s no pudo obtener la grilla B04: %s: %s", item.id, type(error).__name__, error)
                 return None
             logger.info("Escena %s: grilla de referencia B04 shape=%s", item.id, reference_shape)
-            tasks = {key: (lambda key=key: self._read_asset(item, key, geometry, 10, None, params_hash, reference_shape, True)) for key in REQUIRED_ASSETS}
+            reference_shape_20m = self._reference_shape_for(item, "B05", geometry, 20)
+            ten_m_bands = {"B02", "B03", "B04", "B08"}
+            tasks = {key: (lambda key=key: self._read_asset(
+                item, key, geometry, 10 if key in ten_m_bands else 20, None, params_hash,
+                reference_shape if key in ten_m_bands else reference_shape_20m, True
+            )) for key in REQUIRED_ASSETS}
             data, diagnostics = execute_with_timeout(tasks, self.settings.analysis_download_workers, self.settings.analysis_download_timeout_seconds)
             incomplete_count = len(diagnostics["expired"]) + len(diagnostics["cancelled"]) + len(diagnostics["failed"])
             if incomplete_count:
@@ -233,13 +265,17 @@ class PlanetaryComputerProvider:
                 logger.warning("Escena %s marcada incompleta", item.id)
                 return None
             grid_metadata = data["B04"][1]
+            grid_metadata_by_index = {"ndvi": data["B04"][1], "gndvi": data["B04"][1],
+                                      "evi": data["B04"][1], "ndre": data["B05"][1]}
             arrays = {key: value[0] for key, value in data.items()}
             scl_values, scl_counts = np.unique(arrays["SCL"], return_counts=True)
             logger.info("Escena %s: distribución SCL=%s", item.id,
                         dict(zip(scl_values.astype(int).tolist(), scl_counts.astype(int).tolist())))
             observed = item.datetime.date().isoformat() if item.datetime else item.properties.get("datetime", "")[:10]
             return {"date": observed, "scene_id": item.id, "bands": {key: arrays[key] for key in REQUIRED_ASSETS if key != "SCL"},
-                    "scl": arrays["SCL"], "grid_metadata": grid_metadata, "cloud_cover": item.properties.get("eo:cloud_cover")}
+                    "scl": arrays["SCL"], "grid_metadata": grid_metadata,
+                    "grid_metadata_by_index": grid_metadata_by_index,
+                    "cloud_cover": item.properties.get("eo:cloud_cover")}
 
         executor = ThreadPoolExecutor(max_workers=self.settings.analysis_download_workers)
         try:

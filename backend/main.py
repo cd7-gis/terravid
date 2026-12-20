@@ -6,6 +6,7 @@ import secrets
 import hashlib
 import logging
 import base64
+import time
 import numpy as np
 import zipfile
 from datetime import timedelta
@@ -30,6 +31,7 @@ from services.storage_service import StorageService
 from services.parcel_service import ParcelService
 from services.export_service import ArtifactStore, ExportService, EXPORT_FORMATS
 from schemas.fire import FireAnalysisRequest
+from schemas.assistant import AssistantQuestionRequest, AssistantResponse
 from analysis.fires import calculate_fire_indices, summarize_fire_pair, render_spectral_preview
 from rasterio.features import geometry_mask
 from rasterio.transform import Affine
@@ -37,6 +39,8 @@ from rasterio.warp import transform_geom, transform_bounds
 from shapely.geometry import mapping
 from services.weather_service import WeatherService
 from services.geodata_service import GeoDataError, GeoDataService
+from services.source_catalog import list_sources
+from services.territorial_service import TerritorialService
 from analysis.priority import calculate_priority
 from analysis.validator import validate_explanation
 from schemas.explanation import ExplicacionAlerta
@@ -49,6 +53,7 @@ weather = WeatherService(settings)
 mistral = MistralService(settings)
 gemini = GeminiService(settings)
 planetary = PlanetaryComputerProvider(settings)
+territorial = TerritorialService()
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 app.add_middleware(
@@ -61,6 +66,7 @@ app.add_middleware(
 logger = logging.getLogger(__name__)
 ANALYSIS_SCHEMA_VERSION = "1"
 ANALYSIS_ID_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+ASSISTANT_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?\d+(?:[.,]\d+)?")
 
 CHECKS: dict[str, dict[str, str | None]] = {
     "planetary_computer_catalog": {"status": "not_checked", "last_checked": None, "detail": "Sin comprobación explícita."},
@@ -168,6 +174,9 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
             version = storage.get_parcel_version_by_id(request.parcel_version_id)
             if version is None or version["parcel_id"] != request.parcela_id:
                 raise ValueError("La versión geométrica no existe o no pertenece a la parcela indicada.")
+            requested_geometry = validate_parcel(request.geometria)
+            if requested_geometry.geometry_hash != version["geometry_hash"]:
+                raise ValueError("La geometría visible no coincide con la versión geométrica indicada; vuelve a guardar o selecciona la parcela actualizada.")
             geometry = json.loads(version["geometry_json"])
         else:
             geometry = request.geometria
@@ -197,6 +206,8 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
     cached = storage.get_cached_analysis(cache_key)
     if cached:
         result = json.loads(cached)
+        if settings.territorial_dem_enabled and not result.get("territorial_context"):
+            result["territorial_context"] = territorial.analyze(geometry)
         result["parametros_analisis"] = {**result["parametros_analisis"], "cache": "hit"}
         try:
             analysis_id = persist_analysis_result(request.parcela_id, result, version["version_id"], version["geometry_hash"])
@@ -211,6 +222,8 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except Exception as error:
         raise HTTPException(status_code=503, detail="No fue posible consultar las fuentes geoespaciales.") from error
+    if settings.territorial_dem_enabled:
+        result["territorial_context"] = territorial.analyze(geometry)
     result["parametros_analisis"]["cache"] = "miss"
     storage.put_cached_analysis(cache_key, json.dumps(result, ensure_ascii=False))
     try:
@@ -337,7 +350,18 @@ def _facts(result: dict[str, Any], conditions: list[str]) -> dict[str, Any]:
         "H5": result.get("porcentaje_pixeles_validos"), "H6": result.get("precipitacion_30_dias"),
         "H7": result.get("anomalia_precipitacion"), "H10": conditions,
         "H11": result.get("calidad_datos"),
+        "H12": result.get("gndvi_medio"), "H13": result.get("ndre_medio"),
+        "H14": result.get("evi_medio"), "H15": result.get("precipitacion_60_dias"),
+        "H16": result.get("precipitacion_90_dias"),
     }
+    sources = result.get("fuentes") or []
+    optical_source = next((source for source in sources if isinstance(source, dict) and source.get("coleccion")), {})
+    facts.update({
+        "H17": optical_source.get("escenas_candidatas"),
+        "H18": optical_source.get("observaciones_validas"),
+        "H19": optical_source.get("observaciones_utilizadas"),
+        "H20": optical_source.get("periodo_historico"),
+    })
     radar = result.get("indicadores_radar") or {}
     vv = radar.get("vv", {}) if isinstance(radar, dict) else {}
     vh = radar.get("vh", {}) if isinstance(radar, dict) else {}
@@ -346,6 +370,178 @@ def _facts(result: dict[str, Any], conditions: list[str]) -> dict[str, Any]:
     if result.get("respaldo_radar") and vh.get("cambio_db") is not None:
         facts["H9"] = vh.get("cambio_db")
     return {key: value for key, value in facts.items() if value is not None}
+
+
+def _assistant_context(stored: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    calculated = calculate_priority(result)
+    facts = _facts(result, calculated["condiciones_activadas"])
+    facts.update({"area_hectareas": result.get("area_hectareas"), "parcel_version_id": stored.get("parcel_version_id"),
+                  "geometry_hash": stored.get("geometry_hash")})
+    territorial = result.get("territorial_context") or {}
+    territory_layers = territorial.get("layers") if isinstance(territorial, dict) else []
+    territory_layers = territory_layers if isinstance(territory_layers, list) else []
+    integrated_layers = [layer for layer in territory_layers if isinstance(layer, dict) and layer.get("status") == "integrada"]
+    for layer_index, layer in enumerate(integrated_layers, start=1):
+        indicators = layer.get("indicators") or {}
+        for key, value in indicators.items():
+            if value is not None:
+                facts[f"T{layer_index}_{key}"] = value
+    facts = {key: value for key, value in facts.items() if value is not None}
+    source_names = [source.get("fuente") for source in result.get("fuentes", []) if isinstance(source, dict) and source.get("fuente")]
+    territorial_source = integrated_layers[0] if integrated_layers else None
+    return {
+        "analysis_id": stored.get("analysis_id"),
+        "parcel": {"id": stored["parcela_id"], "geometry_version": stored.get("parcel_version_id"), "geometry_hash": stored.get("geometry_hash")},
+        "observation": {"date": result.get("fecha_ultima_observacion"), "sensor": "Sentinel-2 L2A" if source_names else None,
+                        "indices": {key: result.get(key) for key in ("ndvi_medio", "gndvi_medio", "ndre_medio", "evi_medio", "vci_medio", "anomalia_ndvi_porcentaje")},
+                        "quality": {"calidad_datos": result.get("calidad_datos"), "porcentaje_pixeles_validos": result.get("porcentaje_pixeles_validos")}},
+        "temporal_change": {"available": False, "indicators": {}},
+        "fire_analysis": {"available": False, "dnbr": None, "valid_coverage": None},
+        "territorial_context": {
+            "available": bool(integrated_layers),
+            "source": territorial_source.get("name") if territorial_source else None,
+            "resolution_m": territorial_source.get("resolution_m") if territorial_source else None,
+            "layers": integrated_layers,
+            "limitations": territorial.get("limitations", []) if isinstance(territorial, dict) else [],
+        },
+        "facts": facts,
+        "limitations": result.get("limitaciones", []),
+        "sources": source_names,
+    }
+
+
+def _assistant_numbers(value: Any) -> set[str]:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        # Gemini may present the same stored measurement with a different
+        # number of decimal places. Keep the evidence check strict while
+        # accepting ordinary display rounding of the verified value.
+        return {
+            str(value), f"{value:g}", f"{value:.8f}", f"{value:.7f}",
+            f"{value:.6f}", f"{value:.5f}", f"{value:.4f}", f"{value:.3f}",
+            f"{value:.2f}", f"{value:.1f}",
+        }
+    if isinstance(value, str):
+        return {number.replace(",", ".") for number in ASSISTANT_NUMBER_RE.findall(value)}
+    if isinstance(value, dict):
+        output: set[str] = set()
+        for item in value.values():
+            output |= _assistant_numbers(item)
+        return output
+    if isinstance(value, list):
+        output: set[str] = set()
+        for item in value:
+            output |= _assistant_numbers(item)
+        return output
+    return set()
+
+
+def _validate_assistant_response(candidate: AssistantResponse, context: dict[str, Any]) -> AssistantResponse:
+    allowed = set(context["facts"])
+    if any(reference not in allowed for reference in candidate.evidencias_utilizadas):
+        raise ValueError("referencia de evidencia inexistente")
+    text = " ".join([candidate.respuesta, *candidate.que_observar_en_campo, *candidate.limitaciones, *candidate.que_no_puede_concluir]).lower()
+    prohibited = ("tiene una enfermedad", "está enfermo", "tiene hongo", "tiene plaga", "la causa es", "aplique ", "necesita aplicar", "has a disease", "has fungus", "has a pest", "the cause is", "apply ")
+    if any(phrase in text for phrase in prohibited):
+        raise ValueError("contiene una afirmación o recomendación no permitida")
+    trusted_values = [context["facts"], context.get("observation", {}), context.get("parcel", {}).get("id", "")]
+    trusted_values.extend(context.get("limitations", []))
+    allowed_numbers: set[str] = set()
+    for trusted_value in trusted_values:
+        for number in _assistant_numbers(trusted_value):
+            normalized = number.replace(",", ".")
+            allowed_numbers.add(normalized)
+            allowed_numbers.add(normalized.lstrip("+-"))
+    for number in ASSISTANT_NUMBER_RE.findall(text):
+        if number.replace(",", ".") not in allowed_numbers:
+            raise ValueError(f"cifra no respaldada: {number}")
+    return candidate
+
+
+def _assistant_fallback(context: dict[str, Any], idioma: str) -> AssistantResponse:
+    facts = context["facts"]
+    labels = [("NDVI", "H1"), ("GNDVI", "H12"), ("NDRE", "H13"), ("EVI", "H14")]
+    available_indices = [f"{label}={facts[key]:.3f}" for label, key in labels if isinstance(facts.get(key), (int, float))]
+    date = facts.get("H4") or "fecha no disponible"
+    quality = facts.get("H11") or "no disponible"
+    coverage = facts.get("H5")
+    summary = ", ".join(available_indices) if available_indices else "no hay índices ópticos disponibles"
+    if idioma == "en":
+        response = f"For the observation on {date}, TerraVida has {summary}. The image quality for the plot is {quality}"
+        if isinstance(coverage, (int, float)):
+            response += f" and covers {coverage:.1f}% of the plot"
+        response += ". These are satellite observations, not an agronomic diagnosis."
+        observe = ["Compare the observation date and the marked area with the plants you see in the field.", "Record differences between zones and ask a technical adviser for help if they persist."]
+        limitations = ["The temporal reference is not available in this analysis.", *context["limitations"]]
+        cannot = ["It cannot confirm a disease, a fire, or the cause of a spectral change."]
+    else:
+        response = f"Para la observación del {date}, TerraVida encontró {summary}. La calidad de la imagen para tu parcela es {quality}"
+        if isinstance(coverage, (int, float)):
+            response += f" y cubre el {coverage:.1f}% del terreno marcado"
+        response += ". Son observaciones satelitales, no un diagnóstico agronómico."
+        observe = ["Compara la fecha y el área señalada con las plantas que ves en campo.", "Anota diferencias entre zonas, como hojas con distinto color, lugares donde haya menos plantas o el cultivo se vea más despejado, y pide apoyo técnico si persisten."]
+        limitations = ["Este análisis no tiene una referencia temporal suficiente para comparar.", *context["limitations"]]
+        cannot = ["No puede confirmar una enfermedad, un incendio ni la causa de un cambio espectral."]
+    evidence = [key for key in ("H1", "H4", "H5", "H11") if key in facts]
+    return AssistantResponse(respuesta=response, evidencias_utilizadas=evidence, que_observar_en_campo=observe, limitaciones=limitations[:6], que_no_puede_concluir=cannot)
+
+
+@app.post("/analisis/{analysis_id}/preguntar")
+def ask_analysis(analysis_id: str, request: AssistantQuestionRequest) -> dict[str, Any]:
+    if not ANALYSIS_ID_RE.fullmatch(analysis_id):
+        raise HTTPException(status_code=422, detail="analysis_id no tiene un formato válido.")
+    retrieval_status, stored = storage.get_analysis_result(analysis_id)
+    if retrieval_status == "not_found":
+        raise HTTPException(status_code=404, detail="El análisis solicitado no existe.")
+    if retrieval_status == "expired":
+        raise HTTPException(status_code=410, detail="El análisis solicitado expiró; ejecuta un nuevo análisis.")
+    if retrieval_status != "ok" or stored is None:
+        raise HTTPException(status_code=500, detail="El resultado del análisis no está disponible.")
+    try:
+        result = AnalysisResponse.model_validate(stored["result"]).model_dump()
+    except Exception as error:
+        raise HTTPException(status_code=500, detail="El resultado del análisis no es compatible.") from error
+    stored["analysis_id"] = analysis_id
+    context = _assistant_context(stored, result)
+    requested = settings.llm_provider
+    started = time.perf_counter()
+    response = None
+    provider_used = "plantilla"
+    call_status = "not_configured"
+    validation_status = "fallback"
+    failure_detail = None
+    if requested == "gemini" and settings.gemini_enabled and gemini.is_available():
+        try:
+            response = _validate_assistant_response(gemini.complete_assistant(context, request.pregunta, request.idioma), context)
+            provider_used, call_status, validation_status = "gemini", "accepted", "accepted"
+        except Exception as error:
+            call_status, failure_detail = "failed", f"{type(error).__name__}: {error}"
+            logger.warning("Asistente Gemini rechazado para %s: %s", analysis_id, failure_detail)
+    elif requested == "mistral" and settings.mistral_enabled and mistral.configured:
+        try:
+            schema = {"type": "json_schema", "json_schema": {"name": "AssistantResponse", "schema": AssistantResponse.model_json_schema(), "strict": True}}
+            raw = mistral.complete("Responde solo con JSON. Usa únicamente el contexto y no diagnostiques ni inventes datos.", json.dumps({"context": context, "question": request.pregunta, "idioma": request.idioma}, ensure_ascii=False), response_format=schema)
+            content = raw.get("choices", [{}])[0].get("message", {}).get("content")
+            response = _validate_assistant_response(AssistantResponse.model_validate(json.loads(content) if isinstance(content, str) else content), context)
+            provider_used, call_status, validation_status = "mistral", "accepted", "accepted"
+        except Exception as error:
+            call_status, failure_detail = "failed", f"{type(error).__name__}: {error}"
+            logger.warning("Asistente Mistral rechazado para %s: %s", analysis_id, failure_detail)
+    if response is None:
+        response = _validate_assistant_response(_assistant_fallback(context, request.idioma), context)
+    query_id = str(uuid.uuid4())
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    storage.put_assistant_query({"query_id": query_id, "analysis_id": analysis_id, "parcela_id": stored["parcela_id"],
+        "parcel_version_id": stored.get("parcel_version_id"), "question": request.pregunta, "provider_requested": requested,
+        "provider_used": provider_used, "call_status": call_status, "validation_status": validation_status,
+        "evidence_json": json.dumps(response.evidencias_utilizadas, ensure_ascii=False), "result_json": json.dumps(response.model_dump(), ensure_ascii=False),
+        "created_at": datetime.now(timezone.utc).isoformat(), "latency_ms": latency_ms})
+    return {"query_id": query_id, "analysis_id": analysis_id, "respuesta": response.model_dump(), "origen": provider_used,
+            "validacion": validation_status, "estado": "respuesta_disponible" if provider_used != "plantilla" else "alternativa_determinista",
+            "capacidades": {"observacion": True, "comparacion_temporal": context["temporal_change"]["available"],
+                            "incendios": context["fire_analysis"]["available"], "territorio": context["territorial_context"]["available"]},
+            "datos_utilizados": {"analysis_id": analysis_id, "parcela_id": stored["parcela_id"], "parcel_version_id": stored.get("parcel_version_id"),
+                                 "geometry_hash": stored.get("geometry_hash"), "facts": context["facts"], "sources": context["sources"], "limitations": context["limitations"]},
+            "provider_error": failure_detail}
 
 
 def _fallback(priority: str) -> ExplicacionAlerta:
@@ -455,7 +651,12 @@ def _stored_analysis_or_error(analysis_id: str) -> dict[str, Any]:
 def list_exports(analysis_id: str) -> dict[str, Any]:
     stored = _stored_analysis_or_error(analysis_id)
     service = ExportService(settings, storage)
+    artifact_key = stored["result"].get("parametros_analisis", {}).get("artifact_key")
+    available_indicators = [indicator for indicator in ("NDVI", "GNDVI", "NDRE", "EVI") if service.artifacts.indicator(artifact_key, indicator) is not None]
+    if service.artifacts.rgb(artifact_key) is not None:
+        available_indicators.append("RGB")
     return {"analysis_id": analysis_id, "available_formats": service.available_formats(stored["result"]),
+            "available_indicators": available_indicators,
             "exports": storage.list_export_records(analysis_id)}
 
 
@@ -509,6 +710,10 @@ def analyze_fire(request: FireAnalysisRequest) -> dict[str, Any]:
         version = storage.get_parcel_version_by_id(request.parcel_version_id) if request.parcel_version_id else None
         if version is None:
             version = parcel_service.ensure_current(request.parcela_id, request.geometria, request.parcela_id)
+        else:
+            requested_geometry = validate_parcel(request.geometria)
+            if requested_geometry.geometry_hash != version["geometry_hash"]:
+                raise ValueError("La geometría visible no coincide con la versión geométrica indicada; vuelve a guardar o selecciona la parcela actualizada.")
         geometry = json.loads(version["geometry_json"])
         if version and version["parcel_id"] != request.parcela_id:
             raise ValueError("La versión geométrica no pertenece a la parcela indicada.")
@@ -516,9 +721,16 @@ def analyze_fire(request: FireAnalysisRequest) -> dict[str, Any]:
         pair = planetary.fire_pair(parcel.geometry, request.fecha_pre_inicio, request.fecha_pre_fin,
                                    request.fecha_post_inicio, request.fecha_post_fin)
         pre = pair["pre"]; post = pair["post"]
+        pre_metadata = pre["metadata"]; post_metadata = post["metadata"]
+        if pre["nir"].shape != post["nir"].shape or pre["swir2"].shape != post["swir2"].shape:
+            raise ValueError("Las observaciones pre y post no comparten dimensiones de cuadrícula.")
+        if pre_metadata.get("crs") != post_metadata.get("crs") or pre_metadata.get("width") != post_metadata.get("width") or pre_metadata.get("height") != post_metadata.get("height"):
+            raise ValueError("Las observaciones pre y post no comparten CRS o dimensiones de cuadrícula.")
+        if not np.allclose(pre_metadata.get("transform", []), post_metadata.get("transform", []), rtol=0, atol=1e-9):
+            raise ValueError("Las observaciones pre y post no comparten la misma transformación espacial.")
         indices = calculate_fire_indices(pre["nir"] / 10_000, pre["swir2"] / 10_000,
                                          post["nir"] / 10_000, post["swir2"] / 10_000)
-        metadata = post["metadata"]
+        metadata = post_metadata
         geom_native = transform_geom("EPSG:4326", metadata["crs"], mapping(parcel.geometry))
         inside = geometry_mask([geom_native], out_shape=indices["dnbr"].shape,
                                transform=Affine(*metadata["transform"]), invert=True, all_touched=False)
@@ -532,12 +744,13 @@ def analyze_fire(request: FireAnalysisRequest) -> dict[str, Any]:
             preview = {"type": "nir_swir2_spectral_clip", "bounds_wgs84": list(bounds_wgs84),
                        "pre_data_url": "data:image/png;base64," + base64.b64encode(preview_pre).decode("ascii"),
                        "post_data_url": "data:image/png;base64," + base64.b64encode(preview_post).decode("ascii")}
-        result = {"parcela_id": request.parcela_id, "fecha_pre": pre["date"], "fecha_post": post["date"],
+        result = {"parcela_id": request.parcela_id, "parcel_version_id": version["version_id"], "geometry_hash": version["geometry_hash"],
+                  "area_hectareas": parcel.area_hectares, "fecha_pre": pre["date"], "fecha_post": post["date"],
                   "escena_pre": pre["scene_id"], "escena_post": post["scene_id"],
                   "cloud_cover_pre": pre["cloud_cover"], "cloud_cover_post": post["cloud_cover"],
                   "indices": summary["indices"], "pixels_inside": summary["pixels_inside"],
                   "pixels_valid": summary["pixels_valid"], "coverage_valid_percent": summary["coverage_valid_percent"],
-                  "metadata": summary["metadata"], "sources": ["AWS Earth Search STAC", "Sentinel-2 L2A"],
+                  "metadata": {**summary["metadata"], "grid_pre": pre_metadata, "grid_post": post_metadata}, "sources": ["AWS Earth Search STAC", "Sentinel-2 L2A"],
                   "parameters": {"nbr": "(NIR-SWIR2)/(NIR+SWIR2)", "dnbr": "NBR_pre-NBR_post",
                                  "rdnbr": "dNBR/sqrt(abs(NBR_pre/1000))", "rbr": "dNBR/(NBR_pre+1.001)",
                                  "reflectance_scale": 10000}, "limitations": [summary["limitation"]]}
@@ -572,6 +785,11 @@ async def upload_geodata(request: Request, x_filename: str | None = Header(defau
         raise HTTPException(status_code=422, detail=str(error)) from error
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         raise HTTPException(status_code=422, detail="No fue posible reconocer el archivo geoespacial.") from error
+
+
+@app.get("/fuentes-geoespaciales")
+def geospatial_sources() -> dict[str, Any]:
+    return {"status": "catalogo_fase_1", "analysis_participation": "ninguna_fuente_integrada", "sources": list_sources(), "limitation": "La catalogación no consulta, descarga ni calcula estadísticas espaciales."}
 
 
 @app.post("/admin/check/{dependency}")

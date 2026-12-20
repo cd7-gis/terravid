@@ -1,0 +1,22 @@
+"""Declarative inventory of territorial sources.
+
+This module does not download data or claim that a source participates in an
+analysis. It makes provenance, scale and status explicit before connectors are
+implemented in later phases.
+"""
+
+from copy import deepcopy
+
+
+_SOURCES = [
+    {"id": "mapbiomas_colombia_land_cover", "name": "MapBiomas Colombia: cobertura y uso del suelo", "category": "cobertura_uso", "institution": "MapBiomas Colombia", "url": "https://colombia.mapbiomas.org/iniciativas-y-productos/cobertura-y-uso-del-suelo/", "service_type": "download_or_catalog", "resolution_m": 30, "scale": None, "crs": None, "coverage": "Colombia", "license": "CC BY 4.0", "status": "catalogada_no_integrada", "participates_in_analysis": False, "limitations": ["La resolución de 30 m es principalmente de contexto regional y de paisaje.", "Cobertura no equivale automáticamente a uso ni identifica el cultivo específico.", "Debe indicarse la colección y el año utilizados."]},
+    {"id": "igac_open_geodata", "name": "Datos geoespaciales abiertos del IGAC", "category": "suelos_relieve_hidrografia", "institution": "Instituto Geográfico Agustín Codazzi", "url": "https://www.igac.gov.co/datos-abiertos", "service_type": "portal_wms_wfs_download", "resolution_m": None, "scale": None, "crs": None, "coverage": "Colombia, según producto", "license": "Términos de uso de datos abiertos IGAC", "status": "catalogada_no_integrada", "participates_in_analysis": False, "limitations": ["La escala, fecha y cobertura deben verificarse producto por producto.", "Una unidad cartográfica de suelo no sustituye un análisis de laboratorio."]},
+    {"id": "copernicus_dem_global", "name": "Copernicus DEM GLO-30", "category": "elevacion_topografia", "institution": "Copernicus Data Space / Unión Europea", "url": "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM", "service_type": "download_catalog", "resolution_m": 30, "scale": None, "crs": "EPSG:4326", "coverage": "Global, según instancia disponible", "license": "Condiciones Copernicus/ESA aplicables al producto", "status": "integrada_parcial", "participates_in_analysis": True, "limitations": ["Es un modelo digital de superficie; no equivale necesariamente a un DTM local.", "La pendiente o elevación no demuestra por sí sola erosión, drenaje o aptitud agrícola.", "La integración actual calcula estadísticas para la parcela, pero no sustituye un modelo de terreno local."]},
+    {"id": "ideam_hydrology", "name": "Información hidrológica y meteorológica", "category": "hidrologia", "institution": "IDEAM", "url": "https://www.ideam.gov.co/", "service_type": "portal_or_service_to_verify", "resolution_m": None, "scale": None, "crs": None, "coverage": "Colombia, según producto", "license": "Condiciones de la fuente por producto", "status": "fuente_candidata_por_verificar", "participates_in_analysis": False, "limitations": ["No se debe convertir una estación o una cuenca en una medición puntual de la parcela.", "La disponibilidad efectiva de agua requiere información local y legal adicional."]},
+    {"id": "sgc_geology_hydrogeology", "name": "Geología e hidrogeología de Colombia", "category": "geologia_hidrogeologia", "institution": "Servicio Geológico Colombiano", "url": "https://www.sgc.gov.co/", "service_type": "portal_or_service_to_verify", "resolution_m": None, "scale": None, "crs": None, "coverage": "Colombia, según producto", "license": "Condiciones de la fuente por producto", "status": "fuente_candidata_por_verificar", "participates_in_analysis": False, "limitations": ["El potencial hidrogeológico regional no prueba que exista agua disponible en el predio.", "La cartografía geológica no permite inferir fertilidad, caudal, profundidad o potabilidad."]},
+    {"id": "openstreetmap_transport", "name": "OpenStreetMap: vías y caminos", "category": "accesibilidad", "institution": "OpenStreetMap contributors", "url": "https://www.openstreetmap.org/", "service_type": "open_data_api_or_extract", "resolution_m": None, "scale": None, "crs": "EPSG:4326", "coverage": "Variable según contribuciones", "license": "ODbL 1.0", "status": "fuente_candidata_por_verificar", "participates_in_analysis": False, "limitations": ["La presencia de una vía no informa si está transitable actualmente.", "La cobertura y actualidad dependen de las contribuciones locales."]},
+]
+
+
+def list_sources() -> list[dict]:
+    return deepcopy(_SOURCES)

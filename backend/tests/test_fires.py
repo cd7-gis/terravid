@@ -57,9 +57,26 @@ def test_fire_endpoint_persists_pair_and_geometry_version(monkeypatch, tmp_path)
     body = response.json()
     assert body["indices"]["dnbr"]["mean"] > 0
     assert storage.get_fire_analysis(body["fire_analysis_id"])["parcel_version_id"] is not None
+    assert body["geometry_hash"] == storage.get_parcel_version_by_id(body["parcel_version_id"])["geometry_hash"]
 
 
 def test_fire_spectral_preview_is_a_png_clipped_to_inside_mask():
     png = render_spectral_preview(np.ones((2, 2)), np.zeros((2, 2)), np.array([[True, False], [False, True]]))
     assert png.startswith(b"\x89PNG\r\n\x1a\n")
     assert b"IDAT" in png
+
+
+def test_fire_endpoint_rejects_geometry_different_from_version(monkeypatch, tmp_path):
+    import main
+    from services.storage_service import StorageService
+
+    storage = StorageService(tmp_path / "fire-integrity.sqlite3")
+    monkeypatch.setattr(main, "storage", storage)
+    geometry = {"type": "Polygon", "coordinates": [[[-75.651, 4.979], [-75.650, 4.979], [-75.650, 4.980], [-75.651, 4.980], [-75.651, 4.979]]]}
+    changed = {"type": "Polygon", "coordinates": [[[-75.650, 4.979], [-75.649, 4.979], [-75.649, 4.980], [-75.650, 4.980], [-75.650, 4.979]]]}
+    client = TestClient(main.app)
+    created = client.post("/parcelas", json={"parcel_id": "fire-integrity", "geometry": geometry}).json()
+    response = client.post("/incendios/analizar", json={"parcela_id": "fire-integrity", "parcel_version_id": created["current_version"]["version_id"], "geometria": changed,
+        "fecha_pre_inicio": "2026-01-01", "fecha_pre_fin": "2026-01-31", "fecha_post_inicio": "2026-06-01", "fecha_post_fin": "2026-06-30"})
+    assert response.status_code == 422
+    assert "no coincide" in response.json()["detail"]

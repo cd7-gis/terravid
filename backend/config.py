@@ -28,19 +28,28 @@ class Settings(BaseSettings):
     geodata_max_upload_bytes: int = Field(default=50_000_000, gt=0, le=500_000_000)
     geodata_max_extracted_bytes: int = Field(default=200_000_000, gt=0, le=2_000_000_000)
     geodata_max_files: int = Field(default=100, gt=0, le=10_000)
+    territorial_dem_enabled: bool = True
     mistral_api_key: str | None = None
     mistral_api_url: str = "https://api.mistral.ai/v1/chat/completions"
     mistral_model: str = "ministral-8b-2512"
     mistral_max_output_tokens: int = Field(default=512, ge=32, le=1024)
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-flash-lite-latest"
+    gemini_max_output_tokens: int = Field(default=1024, ge=128, le=2048)
     llm_provider: str = "gemini"
     gemini_enabled: bool = True
     mistral_enabled: bool = False
     admin_check_token: str | None = None
     sqlite_path: str = "./terravid.sqlite3"
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # Resolve the local environment file from this module, not from the
+    # process working directory. This keeps `uvicorn --app-dir backend`
+    # consistent with running the API from `backend/`.
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parent / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     @property
     def sqlite_file(self) -> Path:

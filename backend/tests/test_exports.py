@@ -31,7 +31,8 @@ def setup(tmp_path):
     artifacts = ArtifactStore(settings)
     metadata = {"crs": "EPSG:9377", "transform": list(from_origin(100, 200, 10, 10)), "width": 4, "height": 3, "bounds": [100, 170, 140, 200]}
     context = type("Context", (), {"params": {"artifact_key": "artifact-test"}})()
-    observation = {"indices": {"ndvi": np.arange(12, dtype="float32").reshape(3, 4) / 12, "gndvi": np.ones((3, 4), dtype="float32") * .2, "ndre": np.ones((3, 4), dtype="float32") * .3, "evi": np.ones((3, 4), dtype="float32") * .4}, "grid_metadata": metadata, "date": "2026-12-18", "scene_id": "synthetic"}
+    valid = np.ones((3, 4), dtype=bool)
+    observation = {"indices": {"ndvi": np.arange(12, dtype="float32").reshape(3, 4) / 12, "gndvi": np.ones((3, 4), dtype="float32") * .2, "ndre": np.ones((3, 4), dtype="float32") * .3, "evi": np.ones((3, 4), dtype="float32") * .4, "valid_10m": valid}, "bands": {"B04": np.full((3, 4), 4000, dtype="float32"), "B03": np.full((3, 4), 5000, dtype="float32"), "B02": np.full((3, 4), 3000, dtype="float32")}, "grid_metadata": metadata, "date": "2026-12-18", "scene_id": "synthetic"}
     artifacts.save_indices(context, observation)
     return storage, settings
 
@@ -120,6 +121,22 @@ def test_export_api_generates_and_downloads_png(monkeypatch, tmp_path):
     assert download.headers["content-type"].startswith("image/png")
     assert ".png" in download.headers["content-disposition"]
     assert download.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_rgb_exports_are_clipped_and_real_color(tmp_path):
+    storage, settings = setup(tmp_path)
+    service = ExportService(settings, storage)
+    stored = storage.get_analysis_result("a" * 32)[1]
+    geotiff = service.create("a" * 32, stored, "geotiff", "RGB")
+    assert geotiff["status"] == "completed"
+    with rasterio.open(service.file_path(geotiff)) as dataset:
+        assert dataset.count == 3
+        assert dataset.descriptions == ("Red (B04)", "Green (B03)", "Blue (B02)")
+    png = service.create("a" * 32, stored, "png", "RGB")
+    data = service.file_path(png).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert data[25] == 6  # RGBA PNG: transparent outside the valid parcel mask.
+    assert b"RGB true color" in data
 
 
 def test_export_rejects_unknown_analysis_and_format(tmp_path, monkeypatch):

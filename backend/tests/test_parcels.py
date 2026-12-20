@@ -73,9 +73,5 @@ def test_analysis_keeps_the_selected_geometry_version(tmp_path, monkeypatch):
     created = client.post("/parcelas", json={"parcel_id": "history", "geometry": geometry()}).json()
     version_id = created["current_version"]["version_id"]
     response = client.post("/analizar", json={"parcela_id": "history", "parcel_version_id": version_id, "geometria": geometry(0.001)})
-    assert response.status_code == 200
-    analysis_id = response.json()["analysis_id"]
-    status, stored = storage.get_analysis_result(analysis_id)
-    assert status == "ok"
-    assert stored["parcel_version_id"] == version_id
-    assert stored["geometry_hash"] == created["current_version"]["geometry_hash"]
+    assert response.status_code == 422
+    assert "no coincide" in response.json()["detail"]

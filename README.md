@@ -1,5 +1,7 @@
 # TerraVida
 
+> This single README is bilingual: Spanish first and the complete English reference below.
+
 ## Understand your land. Adapt to a changing climate.
 
 TerraVida acerca observaciones satelitales y contexto climático a pequeños productores, ayudándoles a comprender cambios en sus terrenos y priorizar inspecciones de campo. La herramienta no sustituye al agricultor, la asistencia técnica ni el conocimiento local.
@@ -26,6 +28,8 @@ Cada análisis exitoso recibe un `analysis_id` impredecible y se persiste en SQL
 
 Los índices y controles de calidad son deterministas. La IA, cuando está habilitada, recibe resultados estructurados para redactar una explicación comprensible; no diagnostica enfermedades, no predice el clima, no identifica causas no demostradas y no prescribe cantidades de agua o tratamientos. Si el proveedor falla, la explicación determinista mantiene la trazabilidad.
 
+El **Asistente TerraVida** está ligado a un `analysis_id` mediante `POST /analisis/{analysis_id}/preguntar`. Recupera la evidencia almacenada en el backend, permite preguntas guiadas o libres y devuelve respuesta, evidencias, verificaciones de campo y limitaciones en un esquema validado. Si Gemini o Mistral no están disponibles, muestra una alternativa determinista identificada como tal. La consulta se audita con parcela, versión geométrica, proveedor real, estado de validación y tiempo de respuesta. No existe memoria conversacional ni contexto territorial ficticio.
+
 ## Impacto social y climático
 
 ### Social Impact — Technology for Smallholder Farmers
@@ -50,6 +54,8 @@ Las rutas disponibles son: **revisar mi parcela**, **prepararme para lluvias**, 
 ### Cambios asociados a incendios
 
 Disponible con limitaciones: el módulo compara dos periodos Sentinel-2 L2A mediante B08 y B12 y calcula NBR pre/post, dNBR, RdNBR y RBR. Persiste el resultado y la versión geométrica, pero no es una alerta en tiempo real ni confirma incendios. No hay conexión activa a Landsat ni a focos de calor externos y no se aplican umbrales universales de severidad. Consulta [Análisis de incendios](docs/FIRES.md).
+
+La integridad espacial se comprueba antes de procesar: si la geometría visible no coincide con `parcel_version_id`, la solicitud se rechaza explícitamente. Los resultados de incendios incluyen `parcel_version_id`, `geometry_hash` y metadatos de las cuadrículas pre/post; no se reutiliza silenciosamente una geometría distinta.
 
 ### Datos geoespaciales y archivos
 
@@ -87,7 +93,7 @@ AgroTIPs usa iconos tipográficos locales en lugar de fotografías externas. As�
 
 ## Estado actual
 
-Implementado: mapa y delimitación GeoJSON, análisis Módulo 2, prioridad y explicación Módulo 3, validaciones, fallback, bilingüismo, panel de indicadores, AgroTIPs, fuentes y rutas informativas.
+Implementado: mapa y delimitación GeoJSON, análisis Módulo 2 con Sentinel-2 L2A mediante AWS Earth Search STAC, prioridad y explicación Módulo 3, validaciones, fallback, bilingüismo, panel de indicadores, AgroTIPs, fuentes y rutas informativas. El contexto territorial DEM está integrado parcialmente y muestra estadísticas de elevación, pendiente, cobertura, fuente y limitaciones cuando el análisis lo contiene.
 
 Experimental o pendiente: validación con productores, validación científica de campo, series históricas más completas, historial de inspecciones, fuentes meteorológicas de mayor resolución e integración con organizaciones agrícolas.
 
@@ -224,6 +230,8 @@ TerraVida brings satellite observations and climate context closer to smallholde
 
 Available with limitations: the module compares two Sentinel-2 L2A periods using B08 and B12 and calculates pre/post NBR, dNBR, RdNBR and RBR. The result and plot geometry version are persisted, but this is not a real-time alert and does not confirm fires. Landsat and external thermal-hotspot feeds are not connected, and no universal severity thresholds are applied. See [fire analysis](docs/FIRES.md).
 
+Spatial integrity is checked before processing: if the visible geometry does not match `parcel_version_id`, the request is rejected explicitly. Fire results include `parcel_version_id`, `geometry_hash`, and pre/post grid metadata; a different geometry is never silently reused.
+
 ### Geospatial data and files
 
 Available with limitations: **Geospatial data** uploads files and returns an inventory. GeoJSON and GeoTIFF/TIFF are inspected; PNG/JPEG are identified as unreferenced visual images; ZIP files are safely inspected with traversal and decompression-bomb limits. Transformations, vector conversions and user map layers are not available yet because the optional libraries are not installed. See [geospatial data](docs/GEODATA.md).
@@ -233,6 +241,8 @@ The page has a practical purpose: it helps check a file received from a technici
 ### Problem and solution
 
 Vegetation indices, cloud cover and rainfall are difficult to interpret without geospatial tools. TerraVida combines a user-delimited plot, Sentinel-2 observations, NASA POWER context and deterministic quality controls. Module 3 assigns an inspection priority and creates a structured explanation with a deterministic fallback.
+
+The **TerraVida Assistant** is tied to an `analysis_id` through `POST /analisis/{analysis_id}/preguntar`. It retrieves stored evidence from the backend, supports guided or free questions, and returns an answer, evidence, field checks and limitations in a validated schema. If Gemini or Mistral is unavailable, it displays a clearly identified deterministic alternative. Each query is audited with plot, geometry version, actual provider, validation status and response time. There is no persistent conversational memory or invented territorial context.
 
 ### Features
 
@@ -284,3 +294,99 @@ The principal sources are Copernicus Sentinel-2, Earth Search STAC and NASA POWE
 ## ForgeHacks December 2026 — Development Contribution
 
 Durante esta intervención se mejoraron la presentación del producto, la navegación del frontend, la delimitación de parcelas, la explicación de indicadores, el catálogo AgroTIPs, las rutas informativas, las fuentes y la comunicación de impacto y limitaciones. No se modificaron los cálculos geoespaciales, los contratos API, el motor de prioridades ni el validador.
+
+---
+
+# TerraVida — Complete English reference
+
+## Understand your land. Adapt to a changing climate.
+
+TerraVida brings satellite observations and climate context closer to smallholder farmers. It helps them understand observed changes in a plot and prepare a field inspection. It does not replace local knowledge, technical assistance or an agronomic diagnosis.
+
+## Problem and proposal
+
+Vegetation indices, cloud conditions, rainfall and territorial information are difficult to interpret without geospatial tools. TerraVida turns verified observations into understandable indicators, an explained inspection priority and responsible field guidance. Its initial focus is Colombian smallholders and coffee-growing communities.
+
+The potential benefit is a lower barrier to accessing territorial information and preparing a field inspection. This is not a measured social impact: user validation and agronomic field validation are still pending.
+
+## How it works
+
+1. The user draws, loads or selects a parcel geometry.
+2. Module 2 queries Sentinel-2 L2A observations through the public AWS Earth Search STAC catalog and retrieves NASA POWER rainfall context.
+3. TerraVida applies quality controls and calculates deterministic NDVI, GNDVI, NDRE and EVI indicators. VCI and anomalies require sufficient comparable history.
+4. Module 3 assigns an inspection priority and produces a structured explanation. The answer is validated and has a clearly identified deterministic fallback.
+5. The result shows dates, quality, sources, limitations and what to verify in the field.
+
+## Satellite and sensor connection
+
+The optical analysis is connected to:
+
+- Satellite mission: Copernicus Sentinel-2.
+- Product: Sentinel-2 L2A.
+- Catalog and access: AWS Earth Search STAC.
+- Bands used: B02 blue, B03 green, B04 red, B05 red edge, B08 NIR and B8A narrow NIR, plus SCL quality classification.
+
+The interface identifies the source as **AWS Earth Search STAC** and the sensor/product as **Sentinel-2 L2A** when those metadata are present in the analysis. NASA POWER is a separate regional meteorological source; it is not a satellite image of the parcel.
+
+## AI assistant and traceability
+
+The TerraVida Assistant is linked to an `analysis_id` through `POST /analisis/{analysis_id}/preguntar`. The backend retrieves the stored analysis, constructs the evidence context and validates the response. Gemini, when enabled and available, explains the evidence in accessible language. It must not invent figures, sources, diagnoses, causes, treatments or local forecasts.
+
+If the external provider fails validation or is unavailable, TerraVida returns a clearly labelled deterministic alternative. Each query records the parcel, geometry version, analysis, provider requested, actual provider, validation status and response time in SQLite. There is no invented conversational memory.
+
+## Territorial layers
+
+Copernicus DEM GLO-30 is partially integrated. For a parcel, TerraVida can calculate elevation, derived slope, valid coverage, resolution, source and limitations. It is a digital surface model and does not by itself prove soil quality, drainage or agricultural suitability.
+
+MapBiomas land cover, roads, rivers, soils, geology and hydrogeology are catalogued sources or future candidates, not current analysis inputs. They must not be described as integrated until an official file has been downloaded, validated, clipped to the parcel and used to calculate traceable statistics.
+
+## Fires and exports
+
+The fire module compares two Sentinel-2 L2A periods using B08 and B12 and calculates NBR, dNBR, RdNBR and RBR. It is not a real-time alert and does not confirm a fire by itself.
+
+Persisted analyses can export CSV and PDF. Raster exports are available only when the corresponding artifacts exist. NDVI, GNDVI, NDRE and EVI exports are thematic maps. An RGB true-colour image uses B04 red, B03 green and B02 blue and is clipped to the parcel only when those bands were stored for that analysis.
+
+## Responsible use and limitations
+
+- Vegetation indices are not disease, nutrition, irrigation or overall crop-health diagnoses.
+- A spectral change does not prove its cause.
+- NASA POWER is regional meteorological context, not a parcel measurement or local forecast.
+- VCI and anomalies remain unavailable when comparable history is insufficient.
+- Resolution, clouds, date, geometry and valid coverage affect the result.
+- A territorial layer does not automatically establish productive suitability.
+- TerraVida does not replace field inspection or technical assistance.
+
+## Data sources
+
+- [Copernicus Sentinel-2](https://dataspace.copernicus.eu/data-collections/copernicus-sentinel-missions/sentinel-2)
+- [AWS Earth Search STAC](https://earth-search.aws.element84.com/v1)
+- [NASA POWER documentation](https://power.larc.nasa.gov/docs/)
+- [Copernicus DEM](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM)
+- [MapBiomas Colombia](https://colombia.mapbiomas.org/)
+- [IGAC open geospatial data](https://www.igac.gov.co/datos-abiertos/datos-abiertos-geoespaciales)
+- [OpenStreetMap](https://www.openstreetmap.org/)
+
+Catalogued sources do not automatically participate in an analysis. TerraVida records source status and limitations explicitly.
+
+## Run locally
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+uvicorn main:app --reload
+```
+
+Never commit `.env`, API keys, private credentials, local databases or generated caches. See the scientific documentation under `docs/`.
+
+## Scientific documentation
+
+See [SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md), [GEOSPATIAL_SOURCES.md](docs/GEOSPATIAL_SOURCES.md), [TERRITORIAL_PHASE2_INCREMENT1.md](docs/TERRITORIAL_PHASE2_INCREMENT1.md) and [ASSISTANT_LOCAL_SETUP.md](docs/ASSISTANT_LOCAL_SETUP.md).

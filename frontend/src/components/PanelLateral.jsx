@@ -5,11 +5,21 @@ import AgroTipsContext from "./AgroTipsContext";
 import TechnicalInterpretation from "./TechnicalInterpretation";
 import ProfessionalOrientation from "./ProfessionalOrientation";
 import ExportPanel from "./ExportPanel";
+import AsistenteAnalisis from "./AsistenteAnalisis";
 
 const shown = (v, t) => v === null || v === undefined ? t("unavailable") : typeof v === "number" ? v.toFixed(3) : v;
-const sourceWith = (analysis, term) => (analysis?.fuentes || []).find((source) => String(source?.fuente || "").toLowerCase().includes(term));
+const sourceWith = (analysis, term) => (analysis?.fuentes || []).find((source) => [source?.fuente, source?.coleccion, source?.sensor].some((value) => String(value || "").toLowerCase().includes(term)));
 const qualityLabel = (value, language, t) => ({ suficiente: language === "en" ? "Sufficient" : "Suficiente", insuficiente: language === "en" ? "Insufficient" : "Insuficiente" }[value] || shown(value, t));
 const originLabel = (origin, language) => ({ gemini: language === "en" ? "AI-generated explanation" : "Explicación generada mediante IA", mistral: language === "en" ? "AI-generated explanation" : "Explicación generada mediante IA", plantilla: language === "en" ? "Deterministic alternative" : "Alternativa determinista" }[origin] || null);
+
+function TerritorialEvidence({ context, language }) {
+  if (!context) return null;
+  const layers = Array.isArray(context.layers) ? context.layers : [];
+  const integrated = layers.filter((layer) => layer?.status === "integrada");
+  const en = language === "en";
+  const text = en ? { title: "Territorial context", available: "Available for this plot", pending: "No territorial layer was processed for this analysis", elevation: "Elevation", slope: "Slope", coverage: "Valid coverage", resolution: "Resolution", source: "Source", limitations: "Limitations", missing: "No verified value available" } : { title: "Contexto del territorio", available: "Disponible para esta parcela", pending: "No se procesó una capa territorial en este análisis", elevation: "Elevación", slope: "Pendiente", coverage: "Cobertura válida", resolution: "Resolución", source: "Fuente", limitations: "Limitaciones", missing: "No hay un valor verificado disponible" };
+  return <section className="territorial-evidence" aria-labelledby="territorial-evidence-title"><h3 id="territorial-evidence-title">{text.title}</h3>{integrated.length === 0 && <p className="hint">{text.pending}</p>}{integrated.map((layer) => { const v = layer.indicators || {}; return <article className="territorial-layer" key={layer.id}><div className="territorial-layer-heading"><strong>{layer.name}</strong><span>{text.available}</span></div><div className="metric-grid"><div className="metric"><span>{text.elevation}</span><strong>{v.elevation_mean_m ?? text.missing}{v.elevation_mean_m != null ? " m" : ""}</strong></div><div className="metric"><span>{text.slope}</span><strong>{v.slope_mean_deg ?? text.missing}{v.slope_mean_deg != null ? "°" : ""}</strong></div><div className="metric"><span>{text.coverage}</span><strong>{layer.valid_coverage_percent ?? text.missing}{layer.valid_coverage_percent != null ? "%" : ""}</strong></div><div className="metric"><span>{text.resolution}</span><strong>{layer.resolution_m ?? text.missing}{layer.resolution_m != null ? " m" : ""}</strong></div></div><p className="territorial-source"><strong>{text.source}:</strong> {layer.source || text.missing}</p>{layer.limitations?.length > 0 && <div><strong>{text.limitations}</strong><ul>{layer.limitations.map((item) => <li key={item}>{item}</li>)}</ul></div>}</article>; })}</section>;
+}
 
 export default function PanelLateral({ analysis, explanation, error, language, t, onNavigate }) {
   const [open, setOpen] = useState(false);
@@ -21,7 +31,7 @@ export default function PanelLateral({ analysis, explanation, error, language, t
   const stac = sourceWith(analysis, "sentinel");
   const power = sourceWith(analysis, "power");
   const sourceName = stac?.fuente || (language === "en" ? "Satellite source unavailable" : "Fuente satelital no disponible");
-  const sensorName = stac?.coleccion === "sentinel-2-l2a" ? "Sentinel-2 L2A" : (stac?.coleccion || (language === "en" ? "Not available" : "No disponible"));
+  const sensorName = stac?.coleccion === "sentinel-2-l2a" ? "Sentinel-2 L2A" : (stac?.sensor || stac?.coleccion || (language === "en" ? "Not available" : "No disponible"));
   const mainLimitation = analysis.limitaciones?.[0] || (language === "en" ? "No limitation reported." : "No se reportó una limitación.");
   return <aside className="side-panel">
     {error && <div className="alert error-alert" role="alert">{error}</div>}
@@ -37,6 +47,7 @@ export default function PanelLateral({ analysis, explanation, error, language, t
       {explanation?.estado_evaluacion && <div className="evaluation-note" role="status"><strong>{language === "en" ? "Evaluation status" : "Estado de evaluación"}:</strong> {({ informacion_insuficiente: language === "en" ? "Insufficient information" : "Información insuficiente", observacion_parcial: language === "en" ? "Partial observation" : "Observación parcial", observacion_con_referencia: language === "en" ? "Observation with available reference" : "Observación con referencia disponible" }[explanation.estado_evaluacion] || explanation.estado_evaluacion)}. {explanation.nota_evaluacion || (language === "en" ? "Agronomic condition is not evaluated automatically." : "La condición agronómica no se evalúa automáticamente.")}</div>}
       {exp ? <section className="recommendation-details">{originLabel(exp.origen, language) && <small className="explanation-origin">{originLabel(exp.origen, language)}</small>}{exp.factores_explicados?.length > 0 && <ul>{exp.factores_explicados.map((factor) => <li key={factor}>{factor}</li>)}</ul>}<BotonVoz text={speech} language={language} t={t} /></section> : <div className="alert">{t("errors.explanation")}</div>}
       <AgroTipsContext analysis={analysis} language={language} onOpen={onNavigate} />
+      <AsistenteAnalisis analysis={analysis} language={language} />
       <ExportPanel analysisId={analysis.analysis_id} language={language} t={t} />
       </section>
       <div className="result-detail-grid"><div className="result-primary">
@@ -52,6 +63,7 @@ export default function PanelLateral({ analysis, explanation, error, language, t
         <div className="quality-section"><h3>{t("observationData")}</h3><div className="metric-grid"><div className="metric"><span>{t("validPixels")}</span><strong>{shown(analysis.porcentaje_pixeles_validos, t)}%</strong></div><div className="metric"><span>{t("quality")}</span><strong>{qualityLabel(analysis.calidad_datos, language, t)}</strong></div><div className="metric"><span>{language === "en" ? "Candidate scenes" : "Escenas candidatas"}</span><strong>{shown(stac?.escenas_candidatas, t)}</strong></div><div className="metric"><span>{language === "en" ? "Valid observations" : "Observaciones válidas"}</span><strong>{shown(stac?.observaciones_validas, t)}</strong></div></div></div>
         {power && <div className="quality-section"><h3>{t("rain30")}</h3><p>{shown(power.precipitacion_30_dias ?? analysis.precipitacion_30_dias, t)} mm</p><p className="hint">{power.dias_disponibles != null ? `${language === "en" ? "Available days" : "Días disponibles"}: ${power.dias_disponibles}` : ""}{power.dias_faltantes != null ? ` · ${language === "en" ? "Missing days" : "Días faltantes"}: ${power.dias_faltantes}` : ""}</p></div>}
         {analysis.limitaciones?.length > 0 && <div className="quality-section"><h3>{t("limitations")}</h3><ul>{analysis.limitaciones.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+        <TerritorialEvidence context={analysis.territorial_context} language={language} />
       </section>}
       </div></div>
     </>}

@@ -12,7 +12,7 @@ from analysis.quality import classify_quality, valid_percentage
 from services.geospatial_service import ParcelGeometry, canonical_parameters
 
 
-ALGORITHM_VERSION = "m2.1.0"
+ALGORITHM_VERSION = "m2.2.0"
 logger = logging.getLogger(__name__)
 NASA_LIMITATION = ("NASA POWER tiene resolución espacial aproximada de 0.5° × 0.625° "
                    "(~50-55 km). Es contexto meteorológico regional, NO una medición de la parcela.")

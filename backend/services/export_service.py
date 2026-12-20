@@ -21,6 +21,7 @@ from services.storage_service import StorageService
 logger = logging.getLogger(__name__)
 EXPORT_FORMATS = {"png", "geotiff", "pdf", "csv"}
 INDICATORS = {"NDVI": "ndvi", "GNDVI": "gndvi", "NDRE": "ndre", "EVI": "evi"}
+RGB_INDICATOR = "RGB"
 EXPORT_ID_RE = r"^[A-Za-z0-9_-]{32,128}$"
 
 
@@ -45,15 +46,27 @@ class ArtifactStore:
                 temporary = target / f"{array_key}.{secrets.token_hex(8)}.tmp.npy"
                 np.save(temporary, array.astype("float32"), allow_pickle=False)
                 temporary.replace(target / f"{array_key}.npy")
+        bands = observation.get("bands") or {}
+        valid_mask = indices.get("valid_10m") if isinstance(indices, dict) else None
+        if all(isinstance(bands.get(key), np.ndarray) for key in ("B04", "B03", "B02")):
+            rgb = np.stack([bands["B04"], bands["B03"], bands["B02"]]).astype("float32") / 10_000
+            if isinstance(valid_mask, np.ndarray) and valid_mask.shape == rgb.shape[1:]:
+                rgb[:, ~valid_mask] = np.nan
+            temporary = target / f"rgb.{secrets.token_hex(8)}.tmp.npy"
+            np.save(temporary, rgb, allow_pickle=False)
+            temporary.replace(target / "rgb.npy")
         (target / "metadata.json").write_text(json.dumps({
             "scene_id": observation.get("scene_id"), "date": observation.get("date"),
             "crs": metadata.get("crs"), "transform": metadata.get("transform"),
             "width": metadata.get("width"), "height": metadata.get("height"),
             "bounds": metadata.get("bounds"), "dtype": "float32", "nodata": None,
+            "grids_by_index": observation.get("grid_metadata_by_index") or {},
             "source": "Sentinel-2 L2A / Earth Search", "artifact_key": key,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def indicator(self, artifact_key: str | None, indicator: str) -> tuple[np.ndarray, dict] | None:
+        if indicator == RGB_INDICATOR:
+            return self.rgb(artifact_key)
         if not artifact_key or indicator not in INDICATORS:
             return None
         directory = self.artifacts / artifact_key
@@ -62,11 +75,29 @@ class ArtifactStore:
         if not metadata_path.exists() or not data_path.exists():
             return None
         try:
-            return np.load(data_path, allow_pickle=False), json.loads(metadata_path.read_text(encoding="utf-8"))
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            grid_metadata = (metadata.get("grids_by_index") or {}).get(indicator.lower())
+            if isinstance(grid_metadata, dict):
+                metadata = {**metadata, **grid_metadata}
+            return np.load(data_path, allow_pickle=False), metadata
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             return None
 
-
+    def rgb(self, artifact_key: str | None) -> tuple[np.ndarray, dict] | None:
+        if not artifact_key:
+            return None
+        directory = self.artifacts / artifact_key
+        metadata_path = directory / "metadata.json"
+        data_path = directory / "rgb.npy"
+        if not metadata_path.exists() or not data_path.exists():
+            return None
+        try:
+            data = np.load(data_path, allow_pickle=False)
+            if data.ndim != 3 or data.shape[0] != 3:
+                return None
+            return data, json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return None
 class ExportService:
     def __init__(self, settings: Settings, storage: StorageService):
         self.settings = settings
@@ -87,7 +118,7 @@ class ExportService:
         if format_name not in EXPORT_FORMATS:
             raise ValueError("Formato de exportación no permitido.")
         normalized_indicator = (indicator or "NDVI").upper()
-        if format_name in {"png", "geotiff"} and normalized_indicator not in INDICATORS:
+        if format_name in {"png", "geotiff"} and normalized_indicator not in {*INDICATORS, RGB_INDICATOR}:
             raise ValueError("Indicador no disponible para exportación.")
         now = datetime.now(timezone.utc)
         export_id = secrets.token_urlsafe(32)
@@ -193,11 +224,18 @@ class ExportService:
     @staticmethod
     def _write_geotiff(path: Path, array: np.ndarray, metadata: dict, indicator: str) -> None:
         transform = Affine(*metadata["transform"])
-        profile = {"driver": "GTiff", "height": array.shape[0], "width": array.shape[1], "count": 1, "dtype": "float32", "crs": metadata["crs"], "transform": transform, "nodata": np.nan, "compress": "deflate"}
+        count = 1 if array.ndim == 2 else array.shape[0]
+        height, width = array.shape[-2:]
+        profile = {"driver": "GTiff", "height": height, "width": width, "count": count, "dtype": "float32", "crs": metadata["crs"], "transform": transform, "nodata": np.nan, "compress": "deflate"}
         with rasterio.open(path, "w", **profile) as dataset:
-            dataset.set_band_description(1, indicator)
-            dataset.update_tags(INDICATOR=indicator, SOURCE=metadata.get("source", ""), OBSERVATION_DATE=metadata.get("date", ""), TERRAVIDA_NOTE="Indicador satelital; no es un diagnóstico agronómico.")
-            dataset.write(array.astype("float32"), 1)
+            if indicator == RGB_INDICATOR:
+                for index, name in enumerate(("Red (B04)", "Green (B03)", "Blue (B02)"), start=1):
+                    dataset.set_band_description(index, name)
+                dataset.write(array.astype("float32"))
+            else:
+                dataset.set_band_description(1, indicator)
+                dataset.write(array.astype("float32"), 1)
+            dataset.update_tags(INDICATOR=indicator, SOURCE=metadata.get("source", ""), OBSERVATION_DATE=metadata.get("date", ""), TERRAVIDA_NOTE="Composición RGB true color de Sentinel-2; no es un diagnóstico agronómico.")
 
     @staticmethod
     def _render_map(array: np.ndarray, metadata: dict, geometry: dict | None, indicator: str, analysis_id: str, parcela_id: str) -> tuple[bytes, int, int]:
@@ -241,6 +279,9 @@ class ExportService:
 
     @classmethod
     def _write_png(cls, path: Path, array: np.ndarray, metadata: dict, geometry: dict | None, indicator: str, analysis_id: str, parcela_id: str) -> None:
+        if indicator == RGB_INDICATOR:
+            cls._write_rgb_png(path, array, metadata, analysis_id, parcela_id)
+            return
         raw, width, height = cls._render_map(array, metadata, geometry, indicator, analysis_id, parcela_id)
         def chunk(kind, data):
             return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
@@ -248,4 +289,33 @@ class ExportService:
         text = {"Title": f"TerraVida {indicator} - {parcela_id}", "Analysis": analysis_id, "Parcel": parcela_id, "Indicator": indicator, "Source": metadata.get("source", ""), "CRS": metadata.get("crs", ""), "Resolution": f"{pixel_size} map units per pixel" if pixel_size else "Not available", "ObservationDate": metadata.get("date", ""), "Orientation": "north-up", "NoData": "gray", "MapType": "thematic satellite indicator; not an agronomic diagnosis", "Note": "Mapa temático de indicador satelital; no es diagnóstico agronómico."}
         text_chunks = b"".join(chunk(b"tEXt", key.encode("latin-1") + b"\x00" + value.encode("latin-1", "replace")) for key, value in text.items())
         png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + text_chunks + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+        path.write_bytes(png)
+
+    @staticmethod
+    def _write_rgb_png(path: Path, array: np.ndarray, metadata: dict, analysis_id: str, parcela_id: str) -> None:
+        valid = np.all(np.isfinite(array), axis=0)
+        reflectance = np.nan_to_num(array.astype("float32"), nan=0.0, posinf=0.0, neginf=0.0)
+        # Sentinel-2 reflectance is stored as 0..1 here. A fixed display
+        # stretch keeps the image natural-looking without inventing colors.
+        display = np.clip(reflectance / 0.30, 0, 1) ** (1 / 2.2)
+        rgb = (display * 255).astype("uint8")
+        alpha = np.where(valid, 255, 0).astype("uint8")
+        rgba = np.concatenate([rgb, alpha[None, :, :]], axis=0)
+        raw = b"".join(b"\x00" + bytes(rgba[:, row, :].T.ravel()) for row in range(rgba.shape[1]))
+
+        def chunk(kind: bytes, data: bytes) -> bytes:
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+        height, width = array.shape[1:]
+        text = {
+            "Title": f"TerraVida RGB true color - {parcela_id}",
+            "Analysis": analysis_id,
+            "Parcel": parcela_id,
+            "Bands": "Red=B04, Green=B03, Blue=B02",
+            "ObservationDate": metadata.get("date", ""),
+            "NoData": "transparent outside valid parcel pixels",
+            "Note": "Imagen satelital RGB de la parcela; no es un diagnóstico agronómico.",
+        }
+        text_chunks = b"".join(chunk(b"tEXt", key.encode("latin-1") + b"\x00" + value.encode("latin-1", "replace")) for key, value in text.items())
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) + text_chunks + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
         path.write_bytes(png)

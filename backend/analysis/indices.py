@@ -20,14 +20,18 @@ def align_nearest(source: np.ndarray, target_shape: tuple[int, int]) -> np.ndarr
 
 
 def split_reference_grids(bands: dict[str, np.ndarray], scl: np.ndarray) -> dict[str, dict[str, np.ndarray]]:
-    """Build two semantic index groups on the single 10 m reference grid."""
-    all_shapes = {key: bands[key].shape for key in ("B02", "B03", "B04", "B05", "B08", "B8A")}
-    all_shapes["SCL"] = scl.shape
-    if len(set(all_shapes.values())) != 1:
-        raise ValueError(f"Dimensión incompatible en grilla 10 m: {all_shapes}")
+    """Keep native 10 m and 20 m grids; align only categorical SCL to 10 m."""
     grid_10m = {key: bands[key] for key in ("B02", "B03", "B04", "B08")}
-    grid_10m["SCL_10m"] = scl
+    ten_shapes = {key: value.shape for key, value in grid_10m.items()}
+    if len(set(ten_shapes.values())) != 1:
+        raise ValueError(f"Dimensión incompatible en grilla 10 m: {ten_shapes}")
     grid_20m = {key: bands[key] for key in ("B05", "B8A")}
+    twenty_shapes = {key: value.shape for key, value in grid_20m.items()}
+    twenty_shapes["SCL"] = scl.shape
+    if len(set(twenty_shapes.values())) != 1:
+        raise ValueError(f"Dimensión incompatible en grilla 20 m: {twenty_shapes}")
+    target_shape_10m = next(iter(ten_shapes.values()))
+    grid_10m["SCL_10m"] = scl if scl.shape == target_shape_10m else align_nearest(scl, target_shape_10m)
     grid_20m["SCL_20m"] = scl
     return {"grid_10m": grid_10m, "grid_20m": grid_20m}
 

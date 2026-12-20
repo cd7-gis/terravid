@@ -8,7 +8,7 @@ from rasterio.warp import transform_bounds
 from rasterio.windows import Window, from_bounds
 
 from services.analysis_service import adaptive_resolution, resolution_metadata
-from services.planetary_service import PlanetaryComputerProvider, asset_cache_key, execute_with_timeout
+from services.planetary_service import PlanetaryComputerProvider, asset_cache_key, execute_with_timeout, normalized_geometry_hash
 from analysis.indices import calculate_indices, split_reference_grids
 from analysis.quality import valid_percentage
 from config import Settings
@@ -56,10 +56,33 @@ def test_aligned_reference_grid_requires_matching_dimensions_and_uses_parcel_den
         raise AssertionError("Se esperaba rechazo de cuadrículas 10 m incompatibles")
 
 
+def test_native_20m_grid_and_scl_nearest_alignment():
+    bands = {key: np.full((6, 6), 5000, dtype="float32") for key in ("B02", "B03", "B04", "B08")}
+    bands.update({key: np.full((3, 3), 5000, dtype="float32") for key in ("B05", "B8A")})
+    scl = np.full((3, 3), 4, dtype="uint8")
+    scl[1, 1] = 9
+    result = calculate_indices(bands, scl)
+    assert result["ndvi"].shape == (6, 6)
+    assert result["ndre"].shape == (3, 3)
+    assert result["grid_20m"]["SCL_20m"].shape == (3, 3)
+    assert result["grid_10m"]["SCL_10m"].shape == (6, 6)
+    assert np.isnan(result["ndvi"][2:4, 2:4]).all()
+
+
 def test_cache_schema_distinguishes_resolution_and_parameters():
     key_a = asset_cache_key("scene", "B04", "bbox", 10, "EPSG:9377", "average", "m2.1.0", "params-a") + "|2"
     key_b = asset_cache_key("scene", "B04", "bbox", 40, "EPSG:9377", "nearest", "m2.1.0", "params-b") + "|2"
     assert key_a != key_b
+
+
+def test_cache_geometry_hash_distinguishes_same_bbox_different_shapes():
+    from shapely.geometry import shape
+    first = shape({"type": "Polygon", "coordinates": [[[-75.651, 4.979], [-75.650, 4.979],
+        [-75.650, 4.980], [-75.651, 4.980], [-75.651, 4.979]]]})
+    second = shape({"type": "Polygon", "coordinates": [[[-75.651, 4.979], [-75.6505, 4.979],
+        [-75.6505, 4.9795], [-75.650, 4.980], [-75.651, 4.980], [-75.651, 4.979]]]})
+    assert first.bounds == second.bounds
+    assert normalized_geometry_hash(first) != normalized_geometry_hash(second)
 
 
 def test_timeout_reports_active_expiration_without_waiting():

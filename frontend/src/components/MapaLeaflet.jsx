@@ -1,10 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
-import { GeoJSON, MapContainer, Marker, Polygon, TileLayer, useMap } from "react-leaflet";
+import { GeoJSON, MapContainer, Polygon, TileLayer, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { insertVertex, polygonFromLatLngs, rectangleFromPoints, removeVertex, ringFromGeometry, translateGeometry, validateGeoJSON } from "../utils/geometry";
 
-function FitGeometry({ geometry }) { const map = useMap(); useEffect(() => { if (geometry) map.fitBounds(L.geoJSON(geometry).getBounds(), { padding: [24, 24] }); }, [geometry, map]); return null; }
+function FitGeometry({ geometry, enabled }) {
+  const map = useMap();
+  const lastGeometry = useRef(null);
+  useEffect(() => {
+    if (!enabled || !geometry) return;
+    const signature = JSON.stringify(geometry);
+    if (signature === lastGeometry.current) return;
+    const bounds = L.geoJSON(geometry).getBounds();
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
+    lastGeometry.current = signature;
+  }, [enabled, geometry, map]);
+  return null;
+}
 const vertexIcon = (selected = false, midpoint = false) => L.divIcon({ className: midpoint ? "parcel-midpoint" : selected ? "parcel-vertex selected" : "parcel-vertex", html: "", iconSize: midpoint ? [12, 12] : [18, 18], iconAnchor: midpoint ? [6, 6] : [9, 9] });
 
 function DrawingLayer({ geometry, drawMode, onGeometryChange, onModeChange, onGeometryConfirm, showReference, t }) {
@@ -32,6 +44,7 @@ function DrawingLayer({ geometry, drawMode, onGeometryChange, onModeChange, onGe
   const midpoints = useMemo(() => existing.map(([lat, lon], index) => { const next = existing[(index + 1) % existing.length]; return { index: index + 1, lat: (lat + next[0]) / 2, lon: (lon + next[1]) / 2 }; }), [existing]);
   const startMove = (event) => { if (editing && editMode === "move") { setMoveAnchor(event.latlng); setMoveBase(draft); map.dragging.disable(); } };
   return <>
+    <FitGeometry geometry={geometry} enabled={!editing && !active && !drawMode} />
     {showReference && <><TileLayer attribution="Tiles © Esri — Reference" url="https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" opacity={0.95} zIndex={400} interactive={false} /><TileLayer attribution="Tiles © Esri — Reference" url="https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}" opacity={0.9} zIndex={401} interactive={false} /></>}
     {!editing && geometry && <GeoJSON data={geometry} pathOptions={{ color: "#1e8e78", weight: 3, fillOpacity: 0.16 }} />}
     {points.length > 0 && <Polygon positions={points} pathOptions={{ color: "#F5C542", dashArray: "5 5", fillOpacity: 0.08 }} />}
@@ -50,5 +63,5 @@ function DrawingLayer({ geometry, drawMode, onGeometryChange, onModeChange, onGe
 
 export default function MapaLeaflet({ geometry, t, drawMode, onGeometryChange, onModeChange, onGeometryConfirm }) {
   const [showReference, setShowReference] = useState(true);
-  return <div className="map-wrap"><MapContainer center={[4.98, -75.65]} zoom={13} scrollWheelZoom className="map"><TileLayer attribution="Tiles © Esri" url="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" /><DrawingLayer geometry={geometry} drawMode={drawMode} onGeometryChange={onGeometryChange} onModeChange={onModeChange} onGeometryConfirm={onGeometryConfirm} showReference={showReference} t={t} /><Marker position={[4.98, -75.65]} />{geometry && <FitGeometry geometry={geometry} />}</MapContainer><button type="button" className="reference-toggle" onClick={() => setShowReference((visible) => !visible)}>{showReference ? "▣" : "□"} {t("mapReferences")}</button>{!geometry && <div className="map-note">{t("mapDemo")}</div>}</div>;
+  return <div className="map-wrap"><MapContainer center={[4.98, -75.65]} zoom={13} scrollWheelZoom className="map"><TileLayer attribution="Tiles © Esri" url="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" /><DrawingLayer geometry={geometry} drawMode={drawMode} onGeometryChange={onGeometryChange} onModeChange={onModeChange} onGeometryConfirm={onGeometryConfirm} showReference={showReference} t={t} /></MapContainer><button type="button" className="reference-toggle" onClick={() => setShowReference((visible) => !visible)}>{showReference ? "▣" : "□"} {t("mapReferences")}</button>{!geometry && <div className="map-note">{t("mapDemo")}</div>}</div>;
 }

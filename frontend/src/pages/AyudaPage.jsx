@@ -1,0 +1,1 @@
+export default function AyudaPage({ t }) { return <main className="info-page"><div className="page-heading"><span className="eyebrow">TerraVida</span><h1>{t("helpTitle")}</h1></div><div className="help-grid">{t("helpItems").map((item) => <article className="info-card" key={item.title}><h2>{item.title}</h2><p>{item.text}</p></article>)}</div></main>; }

@@ -1,0 +1,16 @@
+const copy = {
+  es: {
+    title: "¿Qué puedes hacer con esta información?", general: "Orientación general", field: "Qué observar en campo", open: "Ver ficha completa en AgroTIPs", insufficient: "No tenemos suficientes datos para generar una recomendación confiable. Revisa la calidad de los datos, observa tu parcela directamente o consulta asistencia técnica.", inspect: "Compara la fecha y la zona señalada con lo que ves en campo: cobertura, suelo descubierto, escorrentía y cambios visibles.", rain: "Después de una lluvia, observa drenajes, acumulación de agua, escorrentía y posibles puntos de erosión. El acumulado de NASA POWER es histórico y no es un pronóstico local.", cover: "Como práctica general, revisa si el suelo está descubierto y si la cobertura existente requiere atención, considerando el cultivo y el contexto local.", quality: "Primero revisa la cobertura válida, la fecha y las limitaciones antes de tomar una decisión.", tipGeneral: "Este consejo es educativo y general; no es una recomendación específica para tu parcela.", read: "Información del análisis"
+  },
+  en: {
+    title: "What can you do with this information?", general: "General guidance", field: "What to observe in the field", open: "Open the full AgroTIP", insufficient: "We do not have enough data to provide a reliable recommendation. Review data quality, inspect your plot directly or consult technical assistance.", inspect: "Compare the date and area with what you see in the field: cover, bare soil, runoff and visible changes.", rain: "After rain, observe drainage, pooling, runoff and possible erosion points. NASA POWER accumulation is historical context, not a local forecast.", cover: "As a general practice, review whether soil is bare and whether existing cover needs attention, considering crop and local context.", quality: "Review valid coverage, date and limitations before making a decision.", tipGeneral: "This is general educational content, not a plot-specific recommendation.", read: "Analysis information"
+  }
+};
+
+export default function AgroTipsContext({ analysis, onOpen, language }) {
+  const text = copy[language === "en" ? "en" : "es"];
+  const insufficient = analysis?.calidad_datos === "insuficiente" || analysis?.ndvi_medio == null || (typeof analysis?.porcentaje_pixeles_validos === "number" && analysis.porcentaje_pixeles_validos < 20);
+  const rainContext = analysis?.precipitacion_30_dias != null;
+  const cards = insufficient ? [[text.quality, text.quality, "quality"]] : [[text.field, text.inspect, "inspect"], [rainContext ? (language === "en" ? "Rain context" : "Contexto de lluvias") : text.general, rainContext ? text.rain : text.cover, "general"]];
+  return <section className="agrotips-context" aria-labelledby="agrotips-context-title"><div className="context-heading"><span className="eyebrow">AgroTIPs</span><h2 id="agrotips-context-title">{text.title}</h2></div>{insufficient && <div className="context-warning" role="status">{text.insufficient}</div>}<p className="context-source">{text.read}: {text.tipGeneral}</p><div className="context-card-grid">{cards.map(([title, body, key]) => <article className="context-card" key={key}><h3>{title}</h3><p>{body}</p></article>)}</div><button type="button" className="secondary-button context-link" onClick={() => onOpen?.("agrotips")}>{text.open} ↗</button></section>;
+}

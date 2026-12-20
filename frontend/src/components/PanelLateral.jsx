@@ -1,0 +1,52 @@
+import { useState } from "react";
+import BotonVoz from "./BotonVoz";
+import SemaforoPrioridad from "./SemaforoPrioridad";
+import AgroTipsContext from "./AgroTipsContext";
+import TechnicalInterpretation from "./TechnicalInterpretation";
+import ProfessionalOrientation from "./ProfessionalOrientation";
+
+const shown = (v, t) => v === null || v === undefined ? t("unavailable") : typeof v === "number" ? v.toFixed(3) : v;
+const sourceWith = (analysis, term) => (analysis?.fuentes || []).find((source) => String(source?.fuente || "").toLowerCase().includes(term));
+const qualityLabel = (value, language, t) => ({ suficiente: language === "en" ? "Sufficient" : "Suficiente", insuficiente: language === "en" ? "Insufficient" : "Insuficiente" }[value] || shown(value, t));
+const originLabel = (origin, language) => ({ gemini: language === "en" ? "AI-generated explanation" : "Explicación generada mediante IA", mistral: language === "en" ? "AI-generated explanation" : "Explicación generada mediante IA", plantilla: language === "en" ? "Deterministic alternative" : "Alternativa determinista" }[origin] || null);
+
+export default function PanelLateral({ analysis, explanation, error, language, t, onNavigate }) {
+  const [open, setOpen] = useState(false);
+  if (!analysis && !error) return <aside className="side-panel empty-panel"><p>{t("noResults")}</p></aside>;
+  const priority = explanation?.prioridad;
+  const exp = explanation?.explicacion;
+  const speech = exp ? `${t(`priorityText.${priority}`)}. ${exp.accion_recomendada} ${exp.factores_explicados?.join(" ") || ""}` : "";
+  const indicatorKeys = [["ndvi", "ndvi_medio"], ["gndvi", "gndvi_medio"], ["ndre", "ndre_medio"], ["evi", "evi_medio"], ["vci", "vci_medio"]];
+  const stac = sourceWith(analysis, "sentinel");
+  const power = sourceWith(analysis, "power");
+  return <aside className="side-panel">
+    {error && <div className="alert error-alert" role="alert">{error}</div>}
+    {analysis && <>
+      <section className="results-summary" aria-label={t("statusGeneral")}><section className="status-ribbon">
+        <div className="ribbon-status"><span className="eyebrow">{t("statusGeneral")}</span><strong>{t("status.success")}</strong></div>
+        <div className="ribbon-priority">{explanation ? <SemaforoPrioridad priority={priority} t={t} /> : <span className="ribbon-muted">{t("unavailable")}</span>}</div>
+        <div className="ribbon-meta"><span>{t("lastObservation")}</span><strong>{analysis.fecha_ultima_observacion || t("noDate")}</strong></div>
+        <div className="ribbon-meta"><span>{t("quality")}</span><strong>{qualityLabel(analysis.calidad_datos, language, t)}</strong></div>
+        <div className="ribbon-recommendation"><span className="eyebrow">{t("recommendation")}</span><strong>{exp?.accion_recomendada || t("unavailable")}</strong></div>
+      </section>
+      {exp ? <section className="recommendation-details">{originLabel(exp.origen, language) && <small className="explanation-origin">{originLabel(exp.origen, language)}</small>}{exp.factores_explicados?.length > 0 && <ul>{exp.factores_explicados.map((factor) => <li key={factor}>{factor}</li>)}</ul>}<BotonVoz text={speech} language={language} t={t} /></section> : <div className="alert">{t("errors.explanation")}</div>}
+      <AgroTipsContext analysis={analysis} language={language} onOpen={onNavigate} />
+      </section>
+      <div className="result-detail-grid"><div className="result-primary">
+        <TechnicalInterpretation analysis={analysis} language={language} t={t} />
+        <ProfessionalOrientation analysis={analysis} language={language} t={t} />
+      </div><div className="result-secondary">
+      <p className="scientific-note">{t("scientificNote")}</p>
+      <button className="evidence-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t("hideEvidence") : t("evidence")}</button>
+      {open && <section className="evidence">
+        <h3>{t("evidenceSatelital")}</h3>
+        <div className="indicator-grid">{indicatorKeys.map(([label, key]) => <details className="indicator-card" key={key}><summary><span>{t(label)}</span><strong>{shown(analysis[key], t)}</strong></summary><p>{t(`indicatorHelp.${label}`)}</p></details>)}</div>
+        {analysis.vci_medio == null && analysis.anomalia_ndvi_porcentaje == null && <p className="hint">{t("noSeries")}</p>}
+        <div className="quality-section"><h3>{t("observationData")}</h3><div className="metric-grid"><div className="metric"><span>{t("validPixels")}</span><strong>{shown(analysis.porcentaje_pixeles_validos, t)}%</strong></div><div className="metric"><span>{t("quality")}</span><strong>{qualityLabel(analysis.calidad_datos, language, t)}</strong></div><div className="metric"><span>{language === "en" ? "Candidate scenes" : "Escenas candidatas"}</span><strong>{shown(stac?.escenas_candidatas, t)}</strong></div><div className="metric"><span>{language === "en" ? "Valid observations" : "Observaciones válidas"}</span><strong>{shown(stac?.observaciones_validas, t)}</strong></div></div></div>
+        {power && <div className="quality-section"><h3>{t("rain30")}</h3><p>{shown(power.precipitacion_30_dias ?? analysis.precipitacion_30_dias, t)} mm</p><p className="hint">{power.dias_disponibles != null ? `${language === "en" ? "Available days" : "Días disponibles"}: ${power.dias_disponibles}` : ""}{power.dias_faltantes != null ? ` · ${language === "en" ? "Missing days" : "Días faltantes"}: ${power.dias_faltantes}` : ""}</p></div>}
+        {analysis.limitaciones?.length > 0 && <div className="quality-section"><h3>{t("limitations")}</h3><ul>{analysis.limitaciones.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+      </section>}
+      </div></div>
+    </>}
+  </aside>;
+}

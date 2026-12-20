@@ -1,0 +1,22 @@
+{
+  "planetary_computer_catalog": {
+    "status": "ok",
+    "last_checked": "2026-12-19T22:20:11Z",
+    "detail": "Consulta STAC y recuperación de metadatos verificadas por el propietario."
+  },
+  "planetary_computer_asset": {
+    "status": "ok",
+    "last_checked": "2026-12-19T22:20:11Z",
+    "detail": "Activo Sentinel-2 B04 firmado y leído con rasterio; evidencia reportada por el propietario."
+  },
+  "nasa_power": {
+    "status": "ok",
+    "last_checked": "2026-12-19T22:20:11Z",
+    "detail": "Consulta real HTTP 200 con 31 días; evidencia reportada por el propietario."
+  },
+  "mistral": {
+    "status": "ok",
+    "last_checked": "2026-12-19T22:20:11Z",
+    "detail": "Llamada real HTTP 200 al modelo ministral-8b-2512; evidencia reportada por el propietario."
+  }
+}

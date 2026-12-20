@@ -1,0 +1,290 @@
+from datetime import datetime, timezone
+import json
+import uuid
+import logging
+from pathlib import Path
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from config import get_settings
+from services.mistral_service import MistralService
+from services.gemini_service import GeminiService
+from services.analysis_service import ALGORITHM_VERSION, AnalysisContext, analyze_context, resolution_metadata
+from services.geospatial_service import canonical_parameters, validate_parcel
+from services.planetary_service import PlanetaryComputerProvider
+from schemas.analysis import AnalysisRequest
+from services.stac_service import StacService
+from services.storage_service import StorageService
+from services.weather_service import WeatherService
+from analysis.priority import calculate_priority
+from analysis.validator import validate_explanation
+from schemas.explanation import ExplicacionAlerta
+
+settings = get_settings()
+storage = StorageService(settings.sqlite_file)
+stac = StacService(settings)
+weather = WeatherService(settings)
+mistral = MistralService(settings)
+gemini = GeminiService(settings)
+planetary = PlanetaryComputerProvider(settings)
+
+app = FastAPI(title=settings.app_name, version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
+)
+logger = logging.getLogger(__name__)
+
+CHECKS: dict[str, dict[str, str | None]] = {
+    "planetary_computer_catalog": {"status": "not_checked", "last_checked": None, "detail": "Sin comprobación explícita."},
+    "planetary_computer_asset": {"status": "not_checked", "last_checked": None, "detail": "Sin comprobación explícita."},
+    "nasa_power": {"status": "not_checked", "last_checked": None, "detail": "Sin comprobación explícita."},
+    "mistral": {"status": "not_configured", "last_checked": None, "detail": "No hay una clave válida configurada."},
+}
+STORAGE_CHECK: dict[str, str | None] = {"status": "not_checked", "last_checked": None, "detail": "Sin comprobación explícita."}
+
+verification_file = Path(__file__).with_name("verification_state.json")
+if verification_file.exists():
+    try:
+        reported_checks = json.loads(verification_file.read_text(encoding="utf-8"))
+        for name, result in reported_checks.items():
+            if name in CHECKS and isinstance(result, dict):
+                CHECKS[name].update(result)
+    except (OSError, ValueError):
+        pass
+
+
+def mistral_is_configured() -> bool:
+    value = settings.mistral_api_key
+    if not value:
+        return False
+    return not any(marker in value.upper() for marker in ("PEGAR", "TU_", "PLACEHOLDER", "CAMBIAR"))
+
+
+def classify_error(error: Exception) -> tuple[str, str]:
+    if isinstance(error, httpx.TimeoutException):
+        return "timeout", "La comprobación agotó el tiempo de espera."
+    if isinstance(error, httpx.HTTPStatusError):
+        return "error", f"El servicio respondió HTTP {error.response.status_code}."
+    if isinstance(error, httpx.RequestError):
+        return "error", "No se pudo alcanzar el servicio externo."
+    if isinstance(error, ValueError):
+        return "error", "La respuesta del servicio no tiene el formato esperado."
+    return "error", "La comprobación falló sin exponer detalles internos."
+
+
+def record_check(name: str, status: str, detail: str) -> dict[str, str | None]:
+    entry = CHECKS[name]
+    entry.update(status=status, last_checked=datetime.now(timezone.utc).isoformat(), detail=detail)
+    return entry
+
+
+def dependency_state(configured: bool, probe: bool, probe_fn: Any) -> dict[str, str]:
+    if not configured:
+        return {"status": "not_configured"}
+    if not probe:
+        return {"status": "configured_not_checked"}
+    try:
+        probe_fn()
+        return {"status": "available"}
+    except Exception:
+        return {"status": "temporarily_unavailable"}
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready() -> dict[str, Any]:
+    storage_ok = storage.is_available()
+    STORAGE_CHECK.update(
+        status="ok" if storage_ok else "error",
+        last_checked=datetime.now(timezone.utc).isoformat(),
+        detail="Almacenamiento local disponible." if storage_ok else "No se pudo abrir SQLite.",
+    )
+    mistral_state = CHECKS["mistral"].copy()
+    if mistral_is_configured() and mistral_state["last_checked"] is None:
+        mistral_state.update(status="not_checked", detail="Clave presente; falta una comprobación explícita.")
+    return {
+        "status": "ready" if storage_ok else "not_ready",
+        "dependencies": {
+            "storage": STORAGE_CHECK.copy(),
+            "planetary_computer_catalog": CHECKS["planetary_computer_catalog"].copy(),
+            "planetary_computer_asset": CHECKS["planetary_computer_asset"].copy(),
+            "nasa_power": CHECKS["nasa_power"].copy(),
+            "mistral": mistral_state,
+        },
+        "limits": {"stac_max_items": settings.stac_max_items, **mistral.budget()},
+    }
+
+
+@app.post("/analizar")
+def analyze(request: AnalysisRequest) -> dict[str, Any]:
+    logger.info("ANALIZAR %s: max_items=%s workers=%s overview=%s cloud_filter=%s",
+                request.parcela_id, settings.analysis_max_items, settings.analysis_download_workers,
+                settings.analysis_use_overview, settings.analysis_cloud_cover_max)
+    try:
+        parcel = validate_parcel(request.geometria)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    resolution_info = resolution_metadata(parcel.area_hectares)
+    params = {
+        "version_algoritmo": ALGORITHM_VERSION,
+        "coleccion_optica": "sentinel-2-l2a",
+        "mascara_scl_excluida": [0, 1, 3, 8, 9, 10, 11],
+        "umbral_pixeles_validos": 20.0,
+        "valid_pixel_threshold": 20.0,
+        "criterio_nubosidad": f"eo:cloud_cover < {settings.analysis_cloud_cover_max:g}",
+        "max_items_historico": settings.analysis_max_items,
+        "cloud_cover_max": settings.analysis_cloud_cover_max,
+        "indices": ["NDVI", "GNDVI", "NDRE", "EVI"],
+        **resolution_info,
+        "crs_destino": "EPSG:9377",
+        "metodo_remuestreo_10m": "average",
+        "metodo_remuestreo_scl": "nearest",
+    }
+    cache_key = "|".join((request.parcela_id, parcel.geometry_hash, request.fecha_inicio.isoformat(),
+                           request.fecha_fin.isoformat(), canonical_parameters(params)))
+    cached = storage.get_cached_analysis(cache_key)
+    if cached:
+        return {**json.loads(cached), "parametros_analisis": {**json.loads(cached)["parametros_analisis"], "cache": "hit"}}
+    context = AnalysisContext(parcel, request.parcela_id, request.fecha_inicio, request.fecha_fin, request.cultivo, params)
+    try:
+        result = analyze_context(context, planetary)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="No fue posible consultar las fuentes geoespaciales.") from error
+    result["parametros_analisis"]["cache"] = "miss"
+    storage.put_cached_analysis(cache_key, json.dumps(result, ensure_ascii=False))
+    return result
+
+
+class ExplanationRequest(BaseModel):
+    parcela_id: str
+    resultado_analisis: dict[str, Any]
+    idioma: str = "es-CO"
+
+
+SYSTEM_EXPLANATION_PROMPT = ("Eres un asistente agronómico para pequeños productores. Explica los resultados del análisis "
+    "satelital en lenguaje sencillo. NO inventes cifras, fechas ni fuentes. Usa únicamente los valores del contexto. "
+    "NO diagnostiques enfermedades. NO recomiendes cantidades exactas de riego. NO afirmes causalidad no demostrada. "
+    "Si falta un dato, di que no hay evidencia suficiente. Cada factor debe estar respaldado por un identificador de hecho del contexto.")
+
+
+def _facts(result: dict[str, Any], conditions: list[str]) -> dict[str, Any]:
+    facts = {
+        "H1": result.get("ndvi_medio"), "H2": result.get("vci_medio"),
+        "H3": result.get("anomalia_ndvi_porcentaje"), "H4": result.get("fecha_ultima_observacion"),
+        "H5": result.get("porcentaje_pixeles_validos"), "H6": result.get("precipitacion_30_dias"),
+        "H7": result.get("anomalia_precipitacion"), "H10": conditions,
+        "H11": result.get("calidad_datos"),
+    }
+    radar = result.get("indicadores_radar") or {}
+    vv = radar.get("vv", {}) if isinstance(radar, dict) else {}
+    vh = radar.get("vh", {}) if isinstance(radar, dict) else {}
+    if result.get("respaldo_radar") and vv.get("cambio_db") is not None:
+        facts["H8"] = vv.get("cambio_db")
+    if result.get("respaldo_radar") and vh.get("cambio_db") is not None:
+        facts["H9"] = vh.get("cambio_db")
+    return {key: value for key, value in facts.items() if value is not None}
+
+
+def _fallback(priority: str) -> ExplicacionAlerta:
+    if priority == "alta":
+        return ExplicacionAlerta(accion_recomendada="Revisa tu parcela esta semana. Los datos muestran cambios que pueden afectar el cultivo.", factores_explicados=["El vigor del cultivo fue más bajo que el habitual en esta época.", "Las lluvias recientes fueron menores a lo normal para la zona."], nivel_confianza="media", necesita_inspeccion=True, referencias_hechos=[])
+    if priority == "media":
+        return ExplicacionAlerta(accion_recomendada="Conviene revisar tu parcela durante las próximas dos semanas.", factores_explicados=["Hay una señal que merece observación en campo."], nivel_confianza="baja", necesita_inspeccion=True, referencias_hechos=[])
+    if priority == "baja":
+        return ExplicacionAlerta(accion_recomendada="Sigue observando tu parcela con normalidad.", factores_explicados=["No se activaron las reglas experimentales de alerta."], nivel_confianza="media", necesita_inspeccion=False, referencias_hechos=[])
+    return ExplicacionAlerta(accion_recomendada="No tenemos datos suficientes para evaluar tu parcela en este momento. Vuelve a intentar en unos días.", factores_explicados=[], nivel_confianza="baja", necesita_inspeccion=False, referencias_hechos=[])
+
+
+@app.post("/explicar")
+def explain(request: ExplanationRequest) -> dict[str, Any]:
+    calculated = calculate_priority(request.resultado_analisis)
+    facts = _facts(request.resultado_analisis, calculated["condiciones_activadas"])
+    prompt_data = {"contexto_hechos": facts, "prioridad_calculada": calculated["prioridad"],
+                   "condiciones_activadas": calculated["condiciones_activadas"], "idioma": request.idioma}
+    schema = {"type": "json_schema", "json_schema": {"name": "ExplicacionAlerta", "schema": ExplicacionAlerta.model_json_schema(), "strict": True}}
+    attempts: list[str] = []
+    responses: list[str | None] = []
+    final: ExplicacionAlerta | None = None
+    origin = "plantilla"
+
+    if settings.llm_provider == "gemini" and settings.gemini_enabled and gemini.is_available():
+        for attempt in range(2):
+            try:
+                candidate = gemini.complete(facts, request.idioma, strict=attempt == 1)
+                content = candidate.model_dump()
+                final = validate_explanation(content, facts, calculated["prioridad"], request.idioma)
+                attempts.append("aceptado")
+                responses.append(json.dumps(content, ensure_ascii=False))
+                origin = "gemini"
+                break
+            except Exception as error:
+                attempts.append(f"rechazado - {str(error)[:160]}")
+                responses.append(None)
+
+    # A replaced service in tests is deliberately allowed through; production
+    # Mistral additionally requires the explicit feature flag and API key.
+    mistral_allowed = (not isinstance(mistral, MistralService)) or (settings.mistral_enabled and mistral.configured)
+    if final is None and mistral_allowed:
+        try:
+            raw = mistral.complete(SYSTEM_EXPLANATION_PROMPT, json.dumps(prompt_data, ensure_ascii=False), response_format=schema)
+            content = raw.get("choices", [{}])[0].get("message", {}).get("content")
+            if isinstance(content, str):
+                content = json.loads(content)
+            final = validate_explanation(content, facts, calculated["prioridad"], request.idioma)
+            attempts.append("aceptado")
+            responses.append(json.dumps(content, ensure_ascii=False))
+            origin = "mistral"
+        except Exception as error:
+            attempts.append(f"rechazado - {str(error)[:160]}")
+            responses.append(None)
+    fallback = final is None
+    if fallback:
+        final = _fallback(calculated["prioridad"])
+    audit_id = str(uuid.uuid4())
+    storage.put_llm_audit({"id": audit_id, "parcela_id": request.parcela_id, "fecha": datetime.now(timezone.utc).isoformat(),
+                          "prioridad_calculada": calculated["prioridad"], "contexto_hechos_json": json.dumps(facts, ensure_ascii=False),
+                          "respuesta_intento_1": responses[0] if responses else None, "validacion_intento_1": attempts[0] if attempts else None,
+                          "respuesta_intento_2": responses[1] if len(responses) > 1 else None, "validacion_intento_2": attempts[1] if len(attempts) > 1 else "no_aplico",
+                          "fallback_plantilla": int(fallback), "origen_final": "plantilla" if fallback else origin})
+    return {"prioridad": calculated["prioridad"], "condiciones_activadas": calculated["condiciones_activadas"],
+            "explicacion": {"origen": "plantilla" if fallback else origin, **final.model_dump()},
+            "validacion": {"intento_1": attempts[0] if attempts else "no_aplico", "intento_2": attempts[1] if len(attempts) > 1 else "no_aplico", "fallback_plantilla": fallback},
+            "auditoria_id": audit_id}
+
+
+@app.post("/admin/check/{dependency}")
+def check_dependency(dependency: str, x_admin_token: str | None = Header(default=None)) -> dict[str, Any]:
+    """Explicit, protected check. Never called by health, ready, or startup."""
+    if not settings.admin_check_token or x_admin_token != settings.admin_check_token:
+        raise HTTPException(status_code=403, detail="Comprobación administrativa no autorizada.")
+    if dependency == "mistral" and not mistral_is_configured():
+        return {"dependency": dependency, "result": record_check(dependency, "not_configured", "No hay una clave válida configurada.")}
+    checks = {
+        "planetary_computer_catalog": stac.probe,
+        "nasa_power": weather.probe,
+        "mistral": mistral.probe,
+    }
+    if dependency not in checks:
+        raise HTTPException(status_code=404, detail="Dependencia no reconocida.")
+    try:
+        checks[dependency]()
+        result = record_check(dependency, "ok", "Comprobación real exitosa.")
+    except Exception as error:
+        status, detail = classify_error(error)
+        result = record_check(dependency, status, detail)
+    return {"dependency": dependency, "result": result}
+

@@ -122,6 +122,39 @@ Los índices y controles de calidad son deterministas. La IA, cuando está habil
 
 El **Asistente TerraVida** está ligado a un `analysis_id` mediante `POST /analisis/{analysis_id}/preguntar`. Recupera la evidencia almacenada en el backend, permite preguntas guiadas o libres y devuelve respuesta, evidencias, verificaciones de campo y limitaciones en un esquema validado. Si Gemini o Mistral no están disponibles, muestra una alternativa determinista identificada como tal. La consulta se audita con parcela, versión geométrica, proveedor real, estado de validación y tiempo de respuesta. No existe memoria conversacional ni contexto territorial ficticio.
 
+### Cómo se integra y cómo se valida la IA
+
+TerraVida no le entrega a la IA una pregunta aislada ni le permite consultar libremente la base de datos. El flujo es:
+
+```text
+análisis persistido
+      ↓
+recuperación por analysis_id y versión de geometría
+      ↓
+contexto de hechos, fuentes, fechas, calidad y limitaciones
+      ↓
+Gemini (si está configurado) o alternativa determinista
+      ↓
+esquema estructurado + validador de TerraVida
+      ↓
+auditoría SQLite + respuesta al frontend
+```
+
+1. **Se recupera la evidencia correcta.** `POST /analisis/{analysis_id}/preguntar` busca el análisis persistido y comprueba que siga disponible. El contexto incluye la parcela, `parcel_version_id`, `geometry_hash`, indicadores, fechas, cobertura válida, fuentes, lluvia regional, DEM, incendios cuando corresponda y limitaciones. Una pregunta no puede cambiar esos hechos ni traer evidencia de otra parcela.
+2. **Se adapta la explicación, no la evidencia.** El campo `audiencia` acepta `productor`, `estudiante` o `profesional`. El productor recibe palabras cotidianas y qué observar; el estudiante recibe bandas, fórmulas y metodología; el profesional recibe fuentes, fechas, cobertura, incertidumbre e hipótesis por verificar. Los tres modos parten del mismo análisis y no deben producir diagnósticos contradictorios.
+3. **Gemini recibe reglas explícitas.** El servicio solicita JSON conforme a un esquema estricto y ordena usar únicamente hechos verificables. Se le prohíbe inventar cifras, fechas o fuentes, diagnosticar enfermedades, confirmar incendios por un índice, atribuir causas no demostradas o recomendar dosis, tratamientos y cantidades de riego. La lluvia de NASA POWER debe conservarse como contexto regional, no como medición exacta de la parcela.
+4. **Se valida la respuesta fuera del modelo.** Pydantic comprueba que estén presentes los campos obligatorios: respuesta, evidencias utilizadas, observaciones de campo, limitaciones y aquello que no puede concluir. Después, el validador comprueba que cada evidencia citada exista en el catálogo del contexto, que las cifras correspondan a la variable correcta y que las unidades sean compatibles.
+5. **Las aproximaciones numéricas son controladas.** Se aceptan redondeos razonables, por ejemplo `0.858` para una evidencia `0.858656...` o `1359 m` para `1359.513 m`, mediante tolerancias explícitas por indicador y unidad. No se acepta una cifra por parecerse a cualquier otro valor: una cifra debe coincidir con una única evidencia y con su contexto (`NDVI`, elevación, pendiente, cobertura, lluvia, etc.).
+6. **Se rechazan afirmaciones peligrosas.** La validación bloquea frases que presenten una enfermedad, plaga, incendio, causa espectral, lluvia local o tratamiento como hecho sin evidencia. También rechaza el uso de fuentes catalogadas pero no integradas, como MapBiomas, vías, ríos, suelos, geología o hidrogeología.
+7. **El fallback es transparente.** Si Gemini no está configurado, devuelve error, responde con HTTP 429/503 después de reintentos limitados o entrega JSON inválido, TerraVida registra el motivo de forma segura y produce una respuesta determinista. El frontend la etiqueta como **Alternativa determinista**; nunca se presenta como respuesta de Gemini.
+8. **Todo queda trazado.** Cada consulta genera `query_id` y conserva `analysis_id`, parcela, versión geométrica, proveedor solicitado, proveedor realmente usado, estado de llamada, estado de validación, tiempo de respuesta, evidencias, respuesta y error seguro del proveedor. No se guardan API keys ni tokens.
+
+### Qué significa “IA fundamentada” en TerraVida
+
+La IA se utiliza para traducir evidencia científica a una explicación útil, adaptada al público y conectada con observaciones de campo. No calcula por su cuenta NDVI, pendiente o lluvia; esos valores vienen del análisis determinista. Tampoco sustituye al profesional: convierte los resultados en una primera lectura comprensible y deja claro qué falta comprobar.
+
+Para la demo de ForgeHacks, la evidencia mínima que debe mostrarse es: una pregunta contextual, el `analysis_id`, el `query_id`, `origen=gemini` y `validacion=accepted` cuando Gemini responde y supera las reglas; y una segunda prueba con `origen=plantilla`, `validacion=fallback` cuando el proveedor no está disponible. Esa diferencia demuestra que la IA es real, verificable y responsable, y que el respaldo no se disfraza de generación externa.
+
 ## Impacto social y climático
 
 ### Social Impact — Technology for Smallholder Farmers
@@ -472,6 +505,28 @@ The interface identifies the source as **AWS Earth Search STAC** and the sensor/
 The TerraVida Assistant is linked to an `analysis_id` through `POST /analisis/{analysis_id}/preguntar`. The backend retrieves the stored analysis, constructs the evidence context and validates the response. Gemini, when enabled and available, explains the evidence in accessible language. It must not invent figures, sources, diagnoses, causes, treatments or local forecasts.
 
 If the external provider fails validation or is unavailable, TerraVida returns a clearly labelled deterministic alternative. Each query records the parcel, geometry version, analysis, provider requested, actual provider, validation status and response time in SQLite. There is no invented conversational memory.
+
+### How the AI is integrated and validated
+
+TerraVida does not send an isolated question to a model and does not give the model unrestricted database access. The pipeline is:
+
+```text
+persisted analysis → analysis_id and geometry-version retrieval
+→ evidence facts, sources, dates, quality and limitations
+→ Gemini or deterministic fallback
+→ strict structured schema and TerraVida validator
+→ SQLite audit and frontend response
+```
+
+The backend first retrieves the persisted result and builds a bounded context containing the plot, `parcel_version_id`, `geometry_hash`, indicators, dates, valid coverage, sources, regional rainfall, DEM context, fire comparison when available and limitations. The model cannot replace those facts or retrieve evidence from another plot.
+
+The `audiencia` field supports three modes: `productor` uses everyday Colombian rural language and field observations; `estudiante` explains bands, formulas, methodology and limitations; `profesional` summarizes sources, dates, coverage, uncertainty and hypotheses requiring verification. The evidence is the same in all three modes.
+
+Gemini is requested to return JSON matching a strict Pydantic schema. TerraVida then validates required fields, evidence keys, numerical claims, units and prohibited statements outside the model. Rounded values are accepted only through explicit, limited tolerances and only when the number matches one clearly associated fact. Unsupported diagnoses, causes, local-rain claims, treatments, doses, invented sources and claims about non-integrated layers are rejected.
+
+Gemini HTTP 429 and 503 responses receive limited incremental retries. If the provider remains unavailable, returns invalid JSON or fails validation, TerraVida records the safe error and returns a clearly labelled deterministic fallback. The frontend never presents that fallback as Gemini.
+
+Every question receives a `query_id` and records `analysis_id`, plot, geometry version, requested provider, actual provider, call status, validation status, latency, evidence keys, response and a sanitized provider error. API keys and tokens are not persisted. This is the central AI-for-social-good argument: the model explains evidence, while the scientific calculations, evidence boundaries and safety checks remain controlled by TerraVida.
 
 ## Territorial layers
 

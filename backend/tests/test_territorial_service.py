@@ -3,11 +3,13 @@ from unittest.mock import patch
 import numpy as np
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
+from shapely.geometry import shape
 
 from services.territorial_service import TerritorialService
 
 
 GEOMETRY = {"type": "Polygon", "coordinates": [[[-75.66, 4.98], [-75.65, 4.98], [-75.65, 4.99], [-75.66, 4.99], [-75.66, 4.98]]]}
+MULTI_GEOMETRY = {"type": "MultiPolygon", "coordinates": [[[[ -75.66, 4.98], [-75.65, 4.98], [-75.65, 4.99], [-75.66, 4.99], [-75.66, 4.98]]]]}
 
 
 def test_dem_tile_name_for_chinchina():
@@ -48,3 +50,12 @@ def test_dem_cache_reuses_same_geometry_without_new_read(tmp_path):
     assert first["layers"][0]["cache"] == "miss"
     assert second["layers"][0]["cache"] == "hit"
     assert opened.called
+
+
+def test_dem_cache_key_distinguishes_geometry_shapes_with_same_bounds(tmp_path):
+    service = TerritorialService(cache_dir=tmp_path)
+    assert service._cache_path(shape(GEOMETRY), ["tile-a"]) != service._cache_path(shape(MULTI_GEOMETRY), ["tile-a"])
+
+
+def test_processing_crs_is_metric_utm_for_chinchina():
+    assert TerritorialService._processing_crs(shape(GEOMETRY)) == "EPSG:32618"

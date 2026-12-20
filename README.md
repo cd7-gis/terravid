@@ -2,6 +2,8 @@
 
 > This single README is bilingual: Spanish first and the complete English reference below.
 
+![Logotipo de TerraVida](frontend/src/assets/logo_terravida.webp)
+
 ## Understand your land. Adapt to a changing climate.
 
 TerraVida acerca observaciones satelitales y contexto climático a pequeños productores, ayudándoles a comprender cambios en sus terrenos y priorizar inspecciones de campo. La herramienta no sustituye al agricultor, la asistencia técnica ni el conocimiento local.
@@ -295,9 +297,38 @@ The principal sources are Copernicus Sentinel-2, Earth Search STAC and NASA POWE
 
 Durante esta intervención se mejoraron la presentación del producto, la navegación del frontend, la delimitación de parcelas, la explicación de indicadores, el catálogo AgroTIPs, las rutas informativas, las fuentes y la comunicación de impacto y limitaciones. No se modificaron los cálculos geoespaciales, los contratos API, el motor de prioridades ni el validador.
 
+## Preparación para ForgeHacks — auditoría honesta
+
+TerraVida encaja principalmente en **AI for Social Good**: apoya a pequeños productores con evidencia satelital comprensible y orienta qué revisar en campo. ForgeHacks evalúa por igual impacto y relevancia, implementación técnica y uso de IA, innovación, ejecución y comunicación. La descripción oficial exige una demo funcional, repositorio visible, video público de máximo 3 minutos y una explicación escrita del problema, usuarios, IA, impacto y trabajo realizado durante el hackathon. [Reglas y criterios oficiales](https://forgehacks-december-2026.devpost.com/rules).
+
+### Matriz de estado
+
+| Criterio | Evidencia actual | Estado | Falta para una candidatura competitiva |
+|---|---|---|---|
+| Impacto y relevancia | Parcela, Sentinel-2, lenguaje rural, AgroTIPs y orientación de campo | Implementado parcialmente | Validar con productores y documentar resultados medibles, sin prometer impacto no medido |
+| Implementación técnica e IA | FastAPI, React, controles de calidad, Gemini validado, fallback, auditoría y trazabilidad | Implementado parcialmente | Ejecutar una demo real reproducible y mostrar claramente una respuesta contextual de IA |
+| Innovación | Cruce de observación satelital, geometría de parcela y explicación responsable | Implementado parcialmente | Mostrar qué decisión o inspección mejora frente a consultar datos aislados |
+| Ejecución | Aplicación funcional, pruebas backend y build frontend | Verificado en código | Completar prueba de navegador, despliegue/demo público y grabación |
+| Comunicación | README bilingüe, metodología, fuentes y limitaciones | Implementado parcialmente | Añadir video ≤3 min, capturas, arquitectura y guía de demo en Devpost |
+
+### Bloqueadores antes de enviar
+
+1. Confirmar elegibilidad del equipo: estudiantes actuales, 1–4 integrantes y permisos correspondientes.
+2. Grabar y publicar una demo de máximo 3 minutos que muestre el problema, dibujar una parcela, analizarla, leer evidencia y hacer una pregunta contextual al asistente.
+3. Ejecutar esa misma secuencia con el backend y Gemini disponibles; conservar `analysis_id`, `query_id`, proveedor real, validación y auditoría como evidencia.
+4. Probar el flujo completo desde navegador, incluyendo error/fallback, móvil, español e inglés. El build no sustituye esta prueba.
+5. Redactar en Devpost qué se construyó durante el hackathon y qué existía antes; las reglas no permiten presentar un proyecto previo sin describir el trabajo nuevo.
+6. No presentar MapBiomas, vías, ríos, suelos, geología o hidrogeología como capas integradas: hoy son catálogo/candidatos. DEM está parcialmente integrado.
+
+### Declaración de uso de IA
+
+La IA de TerraVida recibe hechos calculados y persistidos, no inventa observaciones. Gemini redacta explicaciones contextualizadas; el validador comprueba esquema, cifras, fechas, prioridad y hechos respaldados. Si el proveedor falla, se muestra una alternativa determinista identificada como tal. La demo debe enseñar esta diferencia y no presentar una plantilla como IA generativa.
+
 ---
 
 # TerraVida — Complete English reference
+
+![TerraVida logo](frontend/src/assets/logo_terravida.webp)
 
 ## Understand your land. Adapt to a changing climate.
 
@@ -390,3 +421,28 @@ Never commit `.env`, API keys, private credentials, local databases or generated
 ## Scientific documentation
 
 See [SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md), [GEOSPATIAL_SOURCES.md](docs/GEOSPATIAL_SOURCES.md), [TERRITORIAL_PHASE2_INCREMENT1.md](docs/TERRITORIAL_PHASE2_INCREMENT1.md) and [ASSISTANT_LOCAL_SETUP.md](docs/ASSISTANT_LOCAL_SETUP.md).
+
+## ForgeHacks readiness — honest audit
+
+TerraVida primarily fits **AI for Social Good**: it helps smallholder farmers access understandable satellite evidence and decide what to check in the field. ForgeHacks weights real-world impact, technical implementation and AI use, innovation, execution, and presentation equally. The official submission requires a working demo, a publicly viewable repository, a public video of three minutes or less, and written coverage of the problem, users, AI approach, impact, and work completed during the hackathon. See the [official rules and judging criteria](https://forgehacks-december-2026.devpost.com/rules).
+
+| Criterion | Current evidence | Status | Remaining work |
+|---|---|---|---|
+| Real-world impact | Plot analysis, Sentinel-2, rural-language guidance, AgroTIPs and field checks | Partially implemented | Validate with producers and report measured outcomes without overstating impact |
+| Technical implementation and AI | FastAPI, React, quality controls, validated Gemini, fallback, audit and traceability | Partially implemented | Run a reproducible live demo and show a contextual AI answer |
+| Innovation | Combines plot geometry, satellite observations and responsible explanation | Partially implemented | Demonstrate the concrete decision or inspection improved over isolated data |
+| Execution | Working application, backend tests and frontend build | Code verified | Complete browser testing, public demo/deployment and recording |
+| Presentation | Bilingual README, methodology, sources and limitations | Partially implemented | Add the ≤3 minute video, screenshots, architecture and Devpost demo guide |
+
+### Submission blockers
+
+1. Confirm team eligibility: current students, 1–4 members and any required permissions.
+2. Record and publish a video of three minutes or less showing the problem, plot drawing, analysis, evidence and one contextual assistant question.
+3. Run that same flow with the backend and Gemini available, preserving `analysis_id`, `query_id`, actual provider, validation and audit evidence.
+4. Test the complete browser flow, including error/fallback, mobile, Spanish and English. A build alone is not enough.
+5. Explain on Devpost what was built during the hackathon and what existed before; the rules require this for projects built on existing work.
+6. Do not describe MapBiomas, roads, rivers, soils, geology or hydrogeology as integrated layers: they are currently catalogued/candidate sources. DEM is partially integrated.
+
+### AI-use statement
+
+TerraVida's AI receives calculated, persisted facts rather than inventing observations. Gemini writes contextual explanations; the validator checks schema, figures, dates, priority and supported facts. If the provider fails, the interface labels a deterministic alternative. The demo must show this distinction and must not present a template as generative AI.

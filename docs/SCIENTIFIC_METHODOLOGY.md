@@ -54,3 +54,7 @@ EVI has no universal `[-1, 1]` range for the implemented formula: its denominato
 - Huete (1988), DOI: https://doi.org/10.1016/0034-4257(88)90106-X
 - Huete et al. (2002), DOI: https://doi.org/10.1016/S0034-4257(02)00096-2
 - Copernicus Sentinel-2 mission: https://sentinel.esa.int/web/sentinel/missions/sentinel-2
+
+## English summary
+
+TerraVida uses Sentinel-2 L2A reflectance with explicit quality controls and two spatial grids. B02, B03, B04 and B08 support NDVI, GNDVI and EVI at 10 m; B05 and B8A support NDRE at native 20 m. SCL classes 0, 1, 3, 8, 9, 10 and 11 are excluded, while classes 4, 5, 6 and 7 are not automatically excluded. Parcel geometry is transformed to the raster CRS before window reads and rasterization. Statistics use only pixels inside the polygon that are finite, non-NoData and quality-valid. VCI and anomalies require comparable historical observations. Resampling is documented and does not create new spatial detail. The scientific result is evidence for field inspection, not an agronomic diagnosis.

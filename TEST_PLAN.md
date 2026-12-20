@@ -61,3 +61,7 @@ La evidencia fue ejecutada en la máquina del propietario y se refleja sin secre
 - **NO VERIFICADO:** tiempo real posterior al fix en `naranjal_demo_02`; requiere medición desde la máquina del propietario.
 - **NO VERIFICADO:** ausencia de `NotGeoreferencedWarning` en una descarga real; el lector rechaza datasets sin CRS o transform válidos antes de enmascarar.
 
+## English
+
+This plan separates unit, integration, external-service and browser checks. Results must be classified as VERIFIED, FAILED, NOT VERIFIED or NOT APPLICABLE. The current code has backend unit coverage and a successful frontend build, but the live `naranjal_demo_02` timing and a real browser/provider run remain explicit integration evidence, not assumptions. The STAC adapter, cache isolation, native 10 m/20 m grids and SCL quality mask are covered by regression tests. External probes remain opt-in and are never silently replaced by simulated success.
+

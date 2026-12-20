@@ -43,3 +43,7 @@ Los metadatos se guardan en SQLite y los archivos en `EXPORT_DIR` (por defecto `
 - El PDF contiene el mapa NDVI derivado cuando el artefacto está disponible; no es una captura del mapa web.
 - La generación es síncrona porque los productos actuales son pequeños; una cola sería necesaria para archivos grandes o lotes.
 - SQLite y el almacenamiento local son adecuados para una instancia de MVP, no para múltiples instancias sin almacenamiento compartido.
+
+## English
+
+TerraVida exports persisted evidence only: CSV indicator statistics, PNG thematic maps, GeoTIFF numeric rasters and PDF reports when the corresponding artifact exists. RGB uses stored B04/B03/B02 bands and is clipped to the persisted parcel geometry; it is not fabricated from averages. Index exports preserve the metadata of their own grid, including the native 20 m grid for NDRE. PNG colour stretching does not change stored values, and exports are not original satellite scenes or agronomic diagnoses. Local SQLite storage is suitable for an MVP instance, not for multi-instance production without shared storage.

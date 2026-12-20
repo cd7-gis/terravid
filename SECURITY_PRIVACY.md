@@ -7,3 +7,7 @@
 - Los timeouts y límites de elementos/tokens se configuran en entorno.
 - Las sondas externas son opt-in; el arranque no genera consumo de Mistral.
 
+## English
+
+Secrets stay in local environment files and are excluded by `.gitignore`. API keys, authorization headers, complete prompts and private responses are not logged. Stored analysis and assistant records use identifiers and validated evidence, while external probes are opt-in and startup does not consume Mistral. Timeouts, item limits and token limits are configurable.
+

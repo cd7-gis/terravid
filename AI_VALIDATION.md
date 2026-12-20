@@ -10,3 +10,7 @@ La prioridad se calcula antes mediante reglas Python experimentales. Cada intent
 
 Para rotar la clave, reemplaza `GEMINI_API_KEY` únicamente en `backend/.env`, reinicia el backend y no la incluyas en Git. La clave no se imprime ni se copia a los mensajes de error.
 
+## English
+
+Gemini Flash-Lite (`gemini-flash-lite-latest`) is the configured explanation provider through the native `v1beta` REST API. The key is sent in `x-goog-api-key`, and Gemini receives only calculated facts constrained by the `ExplicacionAlerta` schema. Mistral is optional; when a provider is unavailable or fails validation, the deterministic template is labelled as such. The validator checks schema, supported figures and dates, language, priority consistency and prohibited claims. Audit records keep the real provider and validation state without keys or secrets. Rotate `GEMINI_API_KEY` only in `backend/.env`, restart the backend and never commit it.
+

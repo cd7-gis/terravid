@@ -1,1 +1,6 @@
-export default function AcercaDePage({ t }) { return <main className="info-page"><div className="page-heading"><span className="eyebrow">TerraVida</span><h1>{t("aboutTitle")}</h1></div><div className="info-card"><h2>{t("aboutWhat")}</h2><p>{t("aboutWhatText")}</p><h2>{t("aboutFor")}</h2><p>{t("aboutForText")}</p><h2>{t("technologies")}</h2><ul><li>Sentinel-2</li><li>Python y FastAPI</li><li>React y Leaflet</li><li>{t("ndvi")}, {t("ndre")}</li></ul><h2>{t("limitations")}</h2><ul>{t("limitationsList").map((item) => <li key={item}>{item}</li>)}</ul></div></main>; }
+import { educationContent } from "../data/education";
+
+export default function AcercaDePage({ language }) {
+  const content = educationContent[language === "en" ? "en" : "es"].about;
+  return <main className="info-page education-page"><div className="page-heading"><span className="eyebrow">TerraVida</span><h1>{content.title}</h1><p>{content.intro}</p></div><div className="about-sections">{content.sections.map(([title, text]) => <section className="info-card about-section" key={title}><h2>{title}</h2><p>{text}</p></section>)}</div></main>;
+}

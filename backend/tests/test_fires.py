@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from rasterio.transform import from_origin
 
-from analysis.fires import calculate_fire_indices, summarize_fire_pair
+from analysis.fires import calculate_fire_indices, summarize_fire_pair, render_spectral_preview
 
 
 def test_fire_indices_use_pre_post_pair_and_documented_ranges():
@@ -57,3 +57,9 @@ def test_fire_endpoint_persists_pair_and_geometry_version(monkeypatch, tmp_path)
     body = response.json()
     assert body["indices"]["dnbr"]["mean"] > 0
     assert storage.get_fire_analysis(body["fire_analysis_id"])["parcel_version_id"] is not None
+
+
+def test_fire_spectral_preview_is_a_png_clipped_to_inside_mask():
+    png = render_spectral_preview(np.ones((2, 2)), np.zeros((2, 2)), np.array([[True, False], [False, True]]))
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert b"IDAT" in png

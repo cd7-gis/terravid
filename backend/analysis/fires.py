@@ -1,6 +1,8 @@
 """Deterministic fire-change indices for a verified Sentinel-2 pair."""
 
 import math
+import struct
+import zlib
 from typing import Any
 
 import numpy as np
@@ -52,3 +54,30 @@ def summarize_fire_pair(indices: dict[str, np.ndarray], inside: np.ndarray, meta
             "coverage_valid_percent": float(np.count_nonzero(valid) * 100 / np.count_nonzero(inside)) if np.count_nonzero(inside) else 0.0,
             "metadata": metadata,
             "limitation": "Un cambio espectral no confirma por sí solo un incendio; requiere verificación de campo o una fuente oficial."}
+
+
+def render_spectral_preview(nir: np.ndarray, swir2: np.ndarray, inside: np.ndarray) -> bytes:
+    """Render a transparent PNG clipped to the parcel from real NIR/SWIR2 data."""
+    nir = np.asarray(nir, dtype="float32")
+    swir2 = np.asarray(swir2, dtype="float32")
+    mask = np.asarray(inside, dtype=bool)
+    if nir.shape != swir2.shape or nir.shape != mask.shape:
+        raise ValueError("Las bandas y la máscara del recorte deben compartir la misma cuadrícula.")
+    denominator = nir + swir2
+    valid = np.isfinite(nir) & np.isfinite(swir2) & (np.abs(denominator) > 1e-8)
+    index = np.zeros(nir.shape, dtype="float32")
+    index[valid] = (nir[valid] - swir2[valid]) / denominator[valid]
+    normalized = np.clip((index + 1.0) / 2.0, 0.0, 1.0)
+    red = (255 * (1.0 - normalized)).astype("uint8")
+    green = (255 * normalized).astype("uint8")
+    blue = np.full(nir.shape, 70, dtype="uint8")
+    alpha = np.where(mask & valid, 255, 0).astype("uint8")
+    red[mask & ~valid], green[mask & ~valid], blue[mask & ~valid], alpha[mask & ~valid] = 128, 128, 128, 255
+    rgba = np.dstack((red, green, blue, alpha))
+    raw = b"".join(b"\x00" + bytes(rgba[row].ravel()) for row in range(rgba.shape[0]))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+    height, width = rgba.shape[:2]
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")

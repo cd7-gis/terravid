@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
-import { GeoJSON, MapContainer, Polygon, TileLayer, useMap } from "react-leaflet";
+import { GeoJSON, ImageOverlay, MapContainer, Marker, Polygon, TileLayer, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { insertVertex, polygonFromLatLngs, rectangleFromPoints, removeVertex, ringFromGeometry, translateGeometry, validateGeoJSON } from "../utils/geometry";
 
@@ -17,9 +17,9 @@ function FitGeometry({ geometry, enabled }) {
   }, [enabled, geometry, map]);
   return null;
 }
-const vertexIcon = (selected = false, midpoint = false) => L.divIcon({ className: midpoint ? "parcel-midpoint" : selected ? "parcel-vertex selected" : "parcel-vertex", html: "", iconSize: midpoint ? [12, 12] : [18, 18], iconAnchor: midpoint ? [6, 6] : [9, 9] });
+const vertexIcon = (index, selected = false, midpoint = false) => L.divIcon({ className: midpoint ? "parcel-midpoint" : selected ? "parcel-vertex selected" : "parcel-vertex", html: midpoint ? "" : `<span>${index + 1}</span>`, iconSize: midpoint ? [12, 12] : [24, 24], iconAnchor: midpoint ? [6, 6] : [12, 12] });
 
-function DrawingLayer({ geometry, drawMode, onGeometryChange, onModeChange, onGeometryConfirm, showReference, t }) {
+function DrawingLayer({ geometry, drawMode, onGeometryChange, onModeChange, onGeometryConfirm, showReference, t, selectedVertex, onSelectedVertexChange, imageOverlay }) {
   const map = useMap();
   const [points, setPoints] = useState([]); const [active, setActive] = useState(false);
   const [editing, setEditing] = useState(false); const [editMode, setEditMode] = useState("edit");
@@ -47,9 +47,10 @@ function DrawingLayer({ geometry, drawMode, onGeometryChange, onModeChange, onGe
     <FitGeometry geometry={geometry} enabled={!editing && !active && !drawMode} />
     {showReference && <><TileLayer attribution="Tiles © Esri — Reference" url="https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}" opacity={0.95} zIndex={400} interactive={false} /><TileLayer attribution="Tiles © Esri — Reference" url="https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}" opacity={0.9} zIndex={401} interactive={false} /></>}
     {!editing && geometry && <GeoJSON data={geometry} pathOptions={{ color: "#1e8e78", weight: 3, fillOpacity: 0.16 }} />}
+    {imageOverlay?.url && imageOverlay?.bounds && <ImageOverlay url={imageOverlay.url} bounds={imageOverlay.bounds} opacity={0.78} interactive={false} zIndex={450} />}
     {points.length > 0 && <Polygon positions={points} pathOptions={{ color: "#F5C542", dashArray: "5 5", fillOpacity: 0.08 }} />}
-    {editing && existing.map(([lat, lon], index) => <Marker key={`vertex-${index}-${lat}-${lon}`} position={[lat, lon]} icon={vertexIcon(selected === index)} draggable={editMode === "edit"} eventHandlers={{ click: () => { setSelected(index); if (editMode === "delete" && existing.length > 3) { const next = removeVertex(draft, index); if (next) { apply(next); setSelected(null); } } }, dragend: (event) => updateVertex(index, event) }} />)}
-    {editing && editMode === "insert" && midpoints.map((point) => <Marker key={`mid-${point.index}`} position={[point.lat, point.lon]} icon={vertexIcon(false, true)} eventHandlers={{ click: (event) => addAt(point.index, event) }} />)}
+    {!active && existing.map(([lat, lon], index) => <Marker key={`vertex-${index}-${lat}-${lon}`} position={[lat, lon]} icon={vertexIcon(index, selectedVertex === index || selected === index)} draggable={editing && editMode === "edit"} eventHandlers={{ click: () => { setSelected(index); onSelectedVertexChange?.(index); if (editing && editMode === "delete" && existing.length > 3) { const next = removeVertex(draft, index); if (next) { apply(next); setSelected(null); onSelectedVertexChange?.(null); } } }, dragend: (event) => updateVertex(index, event) }}><Tooltip direction="top" offset={[0, -10]}>{`V${index + 1}: ${lon.toFixed(6)}, ${lat.toFixed(6)}`}</Tooltip></Marker>)}
+    {editing && editMode === "insert" && midpoints.map((point) => <Marker key={`mid-${point.index}`} position={[point.lat, point.lon]} icon={vertexIcon(point.index, false, true)} eventHandlers={{ click: (event) => addAt(point.index, event) }} />)}
     <div className="map-tools" role="group" aria-label={t("drawingTools")}>
       <button type="button" onClick={(event) => { event.stopPropagation(); start("rectangle"); }} className={drawMode === "rectangle" ? "selected" : ""}>{t("rectangle")}</button><button type="button" onClick={(event) => { event.stopPropagation(); start("polygon"); }} className={drawMode === "polygon" ? "selected" : ""}>{t("polygon")}</button>{drawMode === "polygon" && active && <button type="button" onClick={(event) => { event.stopPropagation(); finish(); }} disabled={points.length < 3}>{t("finish")}</button>}
       {geometry && !editing && <button type="button" onClick={(event) => { event.stopPropagation(); startEdit(); }}>{t("parcelEditor.edit")}</button>}
@@ -61,7 +62,7 @@ function DrawingLayer({ geometry, drawMode, onGeometryChange, onModeChange, onGe
   </>;
 }
 
-export default function MapaLeaflet({ geometry, t, drawMode, onGeometryChange, onModeChange, onGeometryConfirm }) {
+export default function MapaLeaflet({ geometry, t, drawMode, onGeometryChange, onModeChange, onGeometryConfirm, selectedVertex, onSelectedVertexChange, imageOverlay }) {
   const [showReference, setShowReference] = useState(true);
-  return <div className="map-wrap"><MapContainer center={[4.98, -75.65]} zoom={13} scrollWheelZoom className="map"><TileLayer attribution="Tiles © Esri" url="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" /><DrawingLayer geometry={geometry} drawMode={drawMode} onGeometryChange={onGeometryChange} onModeChange={onModeChange} onGeometryConfirm={onGeometryConfirm} showReference={showReference} t={t} /></MapContainer><button type="button" className="reference-toggle" onClick={() => setShowReference((visible) => !visible)}>{showReference ? "▣" : "□"} {t("mapReferences")}</button>{!geometry && <div className="map-note">{t("mapDemo")}</div>}</div>;
+  return <div className="map-wrap"><MapContainer center={[4.98, -75.65]} zoom={13} scrollWheelZoom className="map"><TileLayer attribution="Tiles © Esri" url="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" /><DrawingLayer geometry={geometry} drawMode={drawMode} onGeometryChange={onGeometryChange} onModeChange={onModeChange} onGeometryConfirm={onGeometryConfirm} showReference={showReference} t={t} selectedVertex={selectedVertex} onSelectedVertexChange={onSelectedVertexChange} imageOverlay={imageOverlay} /></MapContainer><button type="button" className="reference-toggle" onClick={() => setShowReference((visible) => !visible)}>{showReference ? "▣" : "□"} {t("mapReferences")}</button>{!geometry && <div className="map-note">{t("mapDemo")}</div>}</div>;
 }

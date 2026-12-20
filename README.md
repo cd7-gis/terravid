@@ -55,6 +55,8 @@ Disponible con limitaciones: el módulo compara dos periodos Sentinel-2 L2A medi
 
 Disponible con limitaciones: **Datos geoespaciales** permite cargar archivos y consultar inventario. Se verifican GeoJSON y GeoTIFF/TIFF; PNG/JPEG se identifican como imágenes sin georreferenciación; ZIP se inspecciona con límites contra ZIP Slip y bombas de descompresión. Las transformaciones, conversiones vectoriales y capas de usuario todavía no están disponibles porque no existen las bibliotecas opcionales necesarias. Consulta [Datos geoespaciales](docs/GEODATA.md).
 
+La sección tiene una finalidad práctica: ayuda a comprobar un archivo recibido de un técnico o creado en otra herramienta antes de usarlo. Muestra el formato, el estado y el CRS cuando existe, para detectar archivos equivocados o sin referencia espacial. No es necesaria para analizar una parcela sencilla: el productor puede dibujarla o seleccionarla directamente en **Revisar mi cultivo**.
+
 ## Limitaciones y uso responsable
 
 - La disponibilidad, nubosidad y calidad de las escenas pueden limitar el resultado.
@@ -128,6 +130,8 @@ La auditoría SQLite vincula cada explicación con su `analysis_id`. Un análisi
 Los análisis con artefactos raster disponibles pueden exportarse como PNG o GeoTIFF; todos los resultados persistidos pueden generar CSV y PDF. El PNG es un mapa temático del ráster real, con rampa de color, NoData, fecha, CRS, fuente y contorno de la parcela cuando existe una versión geométrica persistida. El PDF incorpora el mapa NDVI disponible. Consulta la [documentación de exportaciones](docs/EXPORTS.md) y la [metodología científica](docs/SCIENTIFIC_METHODOLOGY.md).
 
 La aplicación incluye la página bilingüe **Índices y metodología**, donde se explican las fórmulas implementadas, bandas, resolución, VCI y limitaciones. SAVI no está implementado y no se presenta como resultado.
+
+En la pantalla principal las tarjetas están orientadas al productor y no muestran ecuaciones. En **Índices y metodología**, cada ficha se despliega al hacer clic en su encabezado y contiene la fórmula, variables, bandas, procedimiento, interpretación y limitaciones. Los índices de incendios NBR, dNBR, RdNBR y RBR también se documentan allí.
 
 Las parcelas se guardan independientemente de los análisis y cada edición confirmada crea una versión geométrica inmutable. El análisis conserva la versión utilizada y el GeoJSON persistido puede descargarse sin ejecutar un análisis. Consulta [Parcelas y versiones](docs/PARCELS.md).
 
@@ -224,6 +228,8 @@ Available with limitations: the module compares two Sentinel-2 L2A periods using
 
 Available with limitations: **Geospatial data** uploads files and returns an inventory. GeoJSON and GeoTIFF/TIFF are inspected; PNG/JPEG are identified as unreferenced visual images; ZIP files are safely inspected with traversal and decompression-bomb limits. Transformations, vector conversions and user map layers are not available yet because the optional libraries are not installed. See [geospatial data](docs/GEODATA.md).
 
+The page has a practical purpose: it helps check a file received from a technician or created in another tool before using it. It reports format, status and CRS when available, helping detect the wrong file or a file without spatial reference. It is not required for a simple plot analysis: a producer can draw or select the plot directly in **Review my crop**.
+
 ### Problem and solution
 
 Vegetation indices, cloud cover and rainfall are difficult to interpret without geospatial tools. TerraVida combines a user-delimited plot, Sentinel-2 observations, NASA POWER context and deterministic quality controls. Module 3 assigns an inspection priority and creates a structured explanation with a deterministic fallback.
@@ -264,6 +270,8 @@ The main endpoints are `POST /analizar`, `POST /explicar`, `POST /exportaciones`
 ### Exports and responsible use
 
 CSV contains indicator statistics and metadata. PNG is a thematic visual representation with a colour ramp, NoData, analysis metadata and a plot outline when available. GeoTIFF contains numeric raster values, CRS and transform for GIS software. PDF is a technical report with the same analysis metadata and the available NDVI map. None of these products is an original satellite scene or an agronomic diagnosis.
+
+On the main screen, result cards are designed for producers and do not show equations. In **Indices and method**, click an index heading to expand its formula, variables, bands, procedure, interpretation and limitations. Fire-related indices NBR, dNBR, RdNBR and RBR are documented there as well.
 
 ### Limitations
 

@@ -5,6 +5,7 @@ import re
 import secrets
 import hashlib
 import logging
+import base64
 import numpy as np
 import zipfile
 from datetime import timedelta
@@ -29,10 +30,10 @@ from services.storage_service import StorageService
 from services.parcel_service import ParcelService
 from services.export_service import ArtifactStore, ExportService, EXPORT_FORMATS
 from schemas.fire import FireAnalysisRequest
-from analysis.fires import calculate_fire_indices, summarize_fire_pair
+from analysis.fires import calculate_fire_indices, summarize_fire_pair, render_spectral_preview
 from rasterio.features import geometry_mask
 from rasterio.transform import Affine
-from rasterio.warp import transform_geom
+from rasterio.warp import transform_geom, transform_bounds
 from shapely.geometry import mapping
 from services.weather_service import WeatherService
 from services.geodata_service import GeoDataError, GeoDataService
@@ -523,6 +524,14 @@ def analyze_fire(request: FireAnalysisRequest) -> dict[str, Any]:
                                transform=Affine(*metadata["transform"]), invert=True, all_touched=False)
         summary = summarize_fire_pair(indices, inside, {"crs": metadata["crs"], "resolution_m": metadata["transform"][0],
                                                         "source": "AWS Earth Search STAC / Sentinel-2 L2A"})
+        preview = None
+        if metadata.get("bounds"):
+            bounds_wgs84 = transform_bounds(metadata["crs"], "EPSG:4326", *metadata["bounds"], densify_pts=21)
+            preview_pre = render_spectral_preview(pre["nir"], pre["swir2"], inside)
+            preview_post = render_spectral_preview(post["nir"], post["swir2"], inside)
+            preview = {"type": "nir_swir2_spectral_clip", "bounds_wgs84": list(bounds_wgs84),
+                       "pre_data_url": "data:image/png;base64," + base64.b64encode(preview_pre).decode("ascii"),
+                       "post_data_url": "data:image/png;base64," + base64.b64encode(preview_post).decode("ascii")}
         result = {"parcela_id": request.parcela_id, "fecha_pre": pre["date"], "fecha_post": post["date"],
                   "escena_pre": pre["scene_id"], "escena_post": post["scene_id"],
                   "cloud_cover_pre": pre["cloud_cover"], "cloud_cover_post": post["cloud_cover"],
@@ -532,6 +541,8 @@ def analyze_fire(request: FireAnalysisRequest) -> dict[str, Any]:
                   "parameters": {"nbr": "(NIR-SWIR2)/(NIR+SWIR2)", "dnbr": "NBR_pre-NBR_post",
                                  "rdnbr": "dNBR/sqrt(abs(NBR_pre/1000))", "rbr": "dNBR/(NBR_pre+1.001)",
                                  "reflectance_scale": 10000}, "limitations": [summary["limitation"]]}
+        if preview is not None:
+            result["preview"] = preview
         fire_id = secrets.token_urlsafe(32)
         storage.put_fire_analysis(fire_id, request.parcela_id, version["version_id"] if version else None, result, datetime.now(timezone.utc))
         return {"fire_analysis_id": fire_id, **result}

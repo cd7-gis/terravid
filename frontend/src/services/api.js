@@ -30,6 +30,7 @@ async function post(path, body) {
 export const analyzePlot = (payload) => post("/analizar", payload);
 export const explainAnalysis = (payload) => post("/explicar", payload);
 export const createParcel = (payload) => post("/parcelas", payload);
+export const listParcels = () => get("/parcelas");
 export const getParcel = (parcelId) => get(`/parcelas/${encodeURIComponent(parcelId)}`);
 export const createParcelVersion = (parcelId, payload) => post(`/parcelas/${encodeURIComponent(parcelId)}/versiones`, payload);
 export const downloadParcelGeoJSON = async (parcelId, versionId) => {

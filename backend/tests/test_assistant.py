@@ -128,7 +128,10 @@ def test_assistant_validator_rejects_unsupported_treatment(monkeypatch, tmp_path
 
 def test_assistant_accepts_truncated_and_rounded_ndvi_but_rejects_invented_or_wrong_indicator(monkeypatch, tmp_path):
     import main
-    stored_result = sample_result() | {"ndvi_medio": 0.8586565256118774, "gndvi_medio": 0.7}
+    stored_result = sample_result() | {
+        "ndvi_medio": 0.8586565256118774, "gndvi_medio": 0.7,
+        "territorial_context": {"layers": [{"status": "integrada", "name": "Copernicus DEM GLO-30", "indicators": {"elevation_mean_m": 1359.513}}]},
+    }
     storage = StorageService(Path(tmp_path) / "numeric-assistant.sqlite3")
     created = datetime.now(timezone.utc)
     storage.put_analysis_result("n" * 32, "numeric-plot", stored_result, created, created + timedelta(hours=1), parcel_version_id="v" * 24, geometry_hash="n" * 64)
@@ -144,6 +147,10 @@ def test_assistant_accepts_truncated_and_rounded_ndvi_but_rejects_invented_or_wr
         monkeypatch.setattr(main, "gemini", FakeGemini(response=response))
         body = client.post("/analisis/" + "n" * 32 + "/preguntar", json={"pregunta": "¿Cuál es el NDVI?"}).json()
         assert body["origen"] == "plantilla"
+    response = AssistantResponse(respuesta="La elevación media es de 1359 m.", evidencias_utilizadas=["T1_elevation_mean_m"])
+    monkeypatch.setattr(main, "gemini", FakeGemini(response=response))
+    body = client.post("/analisis/" + "n" * 32 + "/preguntar", json={"pregunta": "¿Cuál es la elevación?"}).json()
+    assert body["origen"] == "gemini"
 
 
 def test_assistant_audits_provider_rejection_reason(monkeypatch, tmp_path):

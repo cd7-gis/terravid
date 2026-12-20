@@ -41,6 +41,7 @@ from services.weather_service import WeatherService
 from services.geodata_service import GeoDataError, GeoDataService
 from services.source_catalog import list_sources
 from services.territorial_service import TerritorialService
+from services.administrative_service import AdministrativeService
 from analysis.priority import calculate_priority
 from analysis.validator import validate_explanation
 from schemas.explanation import ExplicacionAlerta
@@ -53,7 +54,10 @@ weather = WeatherService(settings)
 mistral = MistralService(settings)
 gemini = GeminiService(settings)
 planetary = PlanetaryComputerProvider(settings)
-territorial = TerritorialService()
+territorial = TerritorialService(administrative_service=AdministrativeService(
+    url=settings.administrative_boundaries_url,
+    timeout_seconds=settings.administrative_timeout_seconds,
+) if settings.administrative_enabled else None)
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 app.add_middleware(
@@ -70,7 +74,11 @@ ASSISTANT_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?\d+(?:[.,]\d+)?")
 ASSISTANT_NUMERIC_TOLERANCES = {
     "H1": 0.001, "H12": 0.001, "H13": 0.001, "H14": 0.001, "H2": 0.01, "H3": 0.01,
     "H5": 0.05, "H6": 0.05, "H15": 0.05, "H16": 0.05, "H8": 0.01, "H9": 0.01,
-    "T1_elevation_mean_m": 0.05, "T1_slope_mean_deg": 0.01,
+    "H17": 0.5, "H18": 0.5, "H19": 0.5,
+    "area_hectareas": 0.01, "perimeter_m": 0.5,
+    "T1_elevation_mean_m": 1.0, "T1_elevation_min_m": 1.0, "T1_elevation_max_m": 1.0,
+    "T1_slope_mean_deg": 0.1, "T1_slope_min_deg": 0.1, "T1_slope_max_deg": 0.1,
+    "T1_relief_range_m": 1.0, "T1_coverage_percent": 0.05, "T1_resolution_m": 1.0,
 }
 ASSISTANT_FACT_LABELS = {
     "H1": ("ndvi",), "H12": ("gndvi",), "H13": ("ndre",), "H14": ("evi",),
@@ -80,7 +88,18 @@ ASSISTANT_FACT_LABELS = {
     "H15": ("lluvia", "precipitación", "precipitacion", "rainfall"),
     "H16": ("lluvia", "precipitación", "precipitacion", "rainfall"),
     "T1_elevation_mean_m": ("elevación", "elevacion", "elevation"),
+    "T1_elevation_min_m": ("elevación mínima", "elevacion minima", "minimum elevation"),
+    "T1_elevation_max_m": ("elevación máxima", "elevacion maxima", "maximum elevation"),
     "T1_slope_mean_deg": ("pendiente", "slope"),
+    "T1_slope_min_deg": ("pendiente mínima", "pendiente minima", "minimum slope"),
+    "T1_slope_max_deg": ("pendiente máxima", "pendiente maxima", "maximum slope"),
+    "T1_relief_range_m": ("rango de relieve", "relief range"),
+    "T1_coverage_percent": ("cobertura válida", "cobertura valida", "valid coverage"),
+    "T1_resolution_m": ("resolución", "resolucion", "resolution"),
+    "area_hectareas": ("área", "area", "hectáreas", "hectareas"),
+    "perimeter_m": ("perímetro", "perimetro", "perimeter"),
+    "H17": ("escenas candidatas", "candidate scenes"), "H18": ("observaciones válidas", "observaciones validas", "valid observations"),
+    "H19": ("observaciones utilizadas", "observaciones usadas", "observations used"),
 }
 
 CHECKS: dict[str, dict[str, str | None]] = {
@@ -223,6 +242,9 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
         result = json.loads(cached)
         if settings.territorial_dem_enabled and not result.get("territorial_context"):
             result["territorial_context"] = territorial.analyze(geometry)
+        elif settings.administrative_enabled and territorial.administrative_service and isinstance(result.get("territorial_context"), dict) and not result["territorial_context"].get("administrative"):
+            # Enrich old cached analyses without recalculating Sentinel-2 or DEM.
+            result["territorial_context"]["administrative"] = territorial.administrative_service.resolve(geometry)
         result["parametros_analisis"] = {**result["parametros_analisis"], "cache": "hit"}
         try:
             analysis_id = persist_analysis_result(request.parcela_id, result, version["version_id"], version["geometry_hash"])
@@ -396,6 +418,11 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_resu
     territory_layers = territorial.get("layers") if isinstance(territorial, dict) else []
     territory_layers = territory_layers if isinstance(territory_layers, list) else []
     integrated_layers = [layer for layer in territory_layers if isinstance(layer, dict) and layer.get("status") == "integrada"]
+    administrative = territorial.get("administrative") if isinstance(territorial, dict) else None
+    if isinstance(administrative, dict) and administrative.get("administrative_status") == "identificada":
+        facts["T0_municipality"] = administrative.get("municipality")
+        facts["T0_department"] = administrative.get("department")
+        facts["T0_country"] = administrative.get("country")
     for layer_index, layer in enumerate(integrated_layers, start=1):
         indicators = layer.get("indicators") or {}
         for key, value in indicators.items():
@@ -418,6 +445,8 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_resu
         "H11": {"nombre": "calidad de datos", "unidad": "categoría", "fuente": "controles de TerraVida", "periodo": result.get("fecha_ultima_observacion")},
         "T1_elevation_mean_m": {"nombre": "elevación media", "unidad": "m", "fuente": "Copernicus DEM GLO-30", "periodo": "cobertura del DEM"},
         "T1_slope_mean_deg": {"nombre": "pendiente media", "unidad": "grados", "fuente": "Copernicus DEM GLO-30", "periodo": "cobertura del DEM"},
+        "T0_municipality": {"nombre": "municipio", "unidad": "nombre administrativo", "fuente": "DANE MGN 2024", "periodo": "versión de la fuente"},
+        "T0_department": {"nombre": "departamento", "unidad": "nombre administrativo", "fuente": "DANE MGN 2024", "periodo": "versión de la fuente"},
         "M1_ndvi_formula": {"nombre": "fórmula NDVI", "unidad": "metodológica", "fuente": "metodología TerraVida", "periodo": "versión del algoritmo"},
         "M2_gndvi_formula": {"nombre": "fórmula GNDVI", "unidad": "metodológica", "fuente": "metodología TerraVida", "periodo": "versión del algoritmo"},
         "M3_ndre_formula": {"nombre": "fórmula NDRE", "unidad": "metodológica", "fuente": "metodología TerraVida", "periodo": "versión del algoritmo"},
@@ -452,6 +481,7 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_resu
         "fire_analysis": fire_context,
         "territorial_context": {
             "available": bool(integrated_layers),
+            "administrative": territorial.get("administrative") if isinstance(territorial, dict) else None,
             "source": territorial_source.get("name") if territorial_source else None,
             "resolution_m": territorial_source.get("resolution_m") if territorial_source else None,
             "layers": integrated_layers,
@@ -516,6 +546,13 @@ def _assistant_numeric_fact_matches(number: float, facts: dict[str, Any], labels
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             continue
         tolerance = ASSISTANT_NUMERIC_TOLERANCES.get(key)
+        if tolerance is None:
+            if any(part in key for part in ("elevation", "relief")):
+                tolerance = 1.0
+            elif "slope" in key:
+                tolerance = 0.1
+            elif any(part in key for part in ("precipitacion", "rain", "coverage", "percent")):
+                tolerance = 0.05
         if tolerance is not None and abs(number - float(value)) <= tolerance:
             matches.append(key)
     return matches

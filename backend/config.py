@@ -4,6 +4,8 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
 
 class Settings(BaseSettings):
     app_env: str = "development"
@@ -29,6 +31,9 @@ class Settings(BaseSettings):
     geodata_max_extracted_bytes: int = Field(default=200_000_000, gt=0, le=2_000_000_000)
     geodata_max_files: int = Field(default=100, gt=0, le=10_000)
     territorial_dem_enabled: bool = True
+    administrative_enabled: bool = True
+    administrative_boundaries_url: str = "https://geoportal.dane.gov.co/mparcgis/rest/services/MGN2024/Serv_CapasMGN_2024/FeatureServer/317"
+    administrative_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     mistral_api_key: str | None = None
     mistral_api_url: str = "https://api.mistral.ai/v1/chat/completions"
     mistral_model: str = "ministral-8b-2512"
@@ -40,7 +45,7 @@ class Settings(BaseSettings):
     gemini_enabled: bool = True
     mistral_enabled: bool = False
     admin_check_token: str | None = None
-    sqlite_path: str = "./terravid.sqlite3"
+    sqlite_path: str | None = None
 
     # Resolve the local environment file from this module, not from the
     # process working directory. This keeps `uvicorn --app-dir backend`
@@ -53,7 +58,15 @@ class Settings(BaseSettings):
 
     @property
     def sqlite_file(self) -> Path:
-        return Path(self.sqlite_path)
+        configured = self.sqlite_path or str(PROJECT_ROOT / "terravid.sqlite3")
+        path = Path(configured).expanduser()
+        if not path.is_absolute():
+            path = PROJECT_ROOT / path
+        return path.resolve()
+
+    def get_sqlite_info(self) -> dict[str, str | bool]:
+        path = self.sqlite_file
+        return {"configured_path": self.sqlite_path or "<default>", "absolute_path": str(path), "exists": path.is_file()}
 
 
 @lru_cache

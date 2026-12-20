@@ -201,7 +201,7 @@ def test_gemini_complete_malformed_json(monkeypatch):
         service.complete(facts(), "es-CO")
 
 
-@pytest.mark.parametrize("status", [429, 500])
+@pytest.mark.parametrize("status", [500])
 def test_gemini_complete_http_errors(monkeypatch, status):
     service = GeminiService(get_settings().model_copy(update={"gemini_api_key": "AQ.test"}))
     response = Mock(status_code=status)
@@ -209,6 +209,48 @@ def test_gemini_complete_http_errors(monkeypatch, status):
     response.raise_for_status.side_effect = error
     monkeypatch.setattr("services.gemini_service.httpx.post", lambda *args, **kwargs: response)
     with pytest.raises(RuntimeError, match=f"Gemini HTTP {status}"):
+        service.complete(facts(), "es-CO")
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_gemini_retries_transient_http_errors(monkeypatch, status):
+    service = GeminiService(get_settings().model_copy(update={"gemini_api_key": "AQ.test"}))
+    transient = Mock(status_code=status)
+    transient.raise_for_status.side_effect = httpx.HTTPStatusError(str(status), request=Mock(), response=transient)
+    success = Mock()
+    success.json.return_value = _gemini_response(valid_explanation())
+    success.raise_for_status.return_value = None
+    monkeypatch.setattr("services.gemini_service.time.sleep", lambda _: None)
+    post = Mock(side_effect=[transient, success])
+    monkeypatch.setattr("services.gemini_service.httpx.post", post)
+    assert isinstance(service.complete(facts(), "es-CO"), ExplicacionAlerta)
+    assert post.call_count == 2
+
+
+def test_gemini_limits_transient_retries(monkeypatch):
+    service = GeminiService(get_settings().model_copy(update={"gemini_api_key": "AQ.test"}))
+    response = Mock(status_code=503)
+    response.raise_for_status.side_effect = httpx.HTTPStatusError("503", request=Mock(), response=response)
+    post = Mock(side_effect=[response, response, response])
+    monkeypatch.setattr("services.gemini_service.httpx.post", post)
+    monkeypatch.setattr("services.gemini_service.time.sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="Gemini HTTP 503"):
+        service.complete(facts(), "es-CO")
+    assert post.call_count == 3
+
+
+def test_gemini_accepts_fenced_json_but_rejects_empty_structure(monkeypatch):
+    service = GeminiService(get_settings().model_copy(update={"gemini_api_key": "AQ.test"}))
+    fenced = Mock()
+    fenced.json.return_value = {"candidates": [{"content": {"parts": [{"text": "```json\n" + json.dumps(valid_explanation()) + "\n```"}]}}]}
+    fenced.raise_for_status.return_value = None
+    monkeypatch.setattr("services.gemini_service.httpx.post", lambda *args, **kwargs: fenced)
+    assert isinstance(service.complete(facts(), "es-CO"), ExplicacionAlerta)
+    empty = Mock()
+    empty.json.return_value = {"candidates": []}
+    empty.raise_for_status.return_value = None
+    monkeypatch.setattr("services.gemini_service.httpx.post", lambda *args, **kwargs: empty)
+    with pytest.raises(ValueError, match="vacía o incompatible"):
         service.complete(facts(), "es-CO")
 
 

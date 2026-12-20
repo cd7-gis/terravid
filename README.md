@@ -4,6 +4,76 @@
 
 ![Logotipo de TerraVida](frontend/src/assets/logo_terravida.webp)
 
+## Capturas de la aplicación / Application screenshots
+
+Estas capturas muestran el flujo real de TerraVida: ubicar una parcela, analizarla, leer los indicadores, consultar el contexto territorial, revisar incendios, aprender con AgroTIPs y consultar las fuentes. Las imágenes son demostrativas de la interfaz; los valores de un análisis deben interpretarse junto con su fecha, fuente, calidad y limitaciones.
+
+These screenshots show TerraVida's actual flow: locate a plot, analyze it, read indicators, inspect territorial context, review fire-related change, learn with AgroTIPs and consult sources. Screenshots demonstrate the interface; analysis values must be read together with their date, source, quality and limitations.
+
+### 1. Ubicar y analizar una parcela / Locate and analyze a plot
+
+![Encabezado, idioma y accesibilidad / Header, language and accessibility](docs/screenshots/01-header-accessibility.png)
+
+![Editor de parcela y mapa / Plot editor and map](docs/screenshots/02-parcel-editor-map.png)
+
+![Resumen del análisis / Analysis summary](docs/screenshots/03-analysis-summary.png)
+
+![Asistente contextual / Contextual assistant](docs/screenshots/04-ai-assistant.png)
+
+![Descargas / Downloads](docs/screenshots/05-download-results.png)
+
+### 2. Indicadores y contexto territorial / Indicators and territorial context
+
+![Indicadores / Indicators](docs/screenshots/06-indicators-overview.png)
+
+![Contexto del territorio / Territorial context](docs/screenshots/07-territorial-context.png)
+
+![Cómo funciona / How it works](docs/screenshots/08-how-it-works.png)
+
+![Cómo funciona en pantalla pequeña / How it works on a small screen](docs/screenshots/09-how-it-works-mobile.png)
+
+![Capas territoriales / Territorial layers](docs/screenshots/10-territorial-layers.png)
+
+![Metodología de índices / Index methodology](docs/screenshots/11-methodology-indexes.png)
+
+![Fórmulas y explicación técnica / Formulas and technical explanation](docs/screenshots/12-index-formulas.png)
+
+### 3. Cambios asociados a incendios / Fire-related change
+
+![Metodología de incendios / Fire methodology](docs/screenshots/13-fire-methodology.png)
+
+![Datos geoespaciales / Geospatial data](docs/screenshots/14-geospatial-data.png)
+
+![Página de incendios / Fire page](docs/screenshots/15-fire-page.png)
+
+![Mapa de comparación / Comparison map](docs/screenshots/16-fire-map.png)
+
+![Interpretación del cambio / Change interpretation](docs/screenshots/17-fire-interpretation.png)
+
+![Resultado de incendios / Fire result](docs/screenshots/18-fire-result.png)
+
+### 4. Orientación, fuentes y ayuda / Guidance, sources and help
+
+![AgroTIPs / AgroTIPs](docs/screenshots/19-agrotips-header.png)
+
+![Consejos prácticos / Practical tips](docs/screenshots/20-agrotips-cards.png)
+
+![Más consejos / More tips](docs/screenshots/21-agrotips-more.png)
+
+![Fuentes verificables / Verifiable sources](docs/screenshots/22-sources.png)
+
+![Acerca de TerraVida / About TerraVida](docs/screenshots/23-about.png)
+
+![Ayuda / Help](docs/screenshots/24-help.png)
+
+![Ayuda sobre capas territoriales / Territorial-layer help](docs/screenshots/25-help-territorial.png)
+
+### Ubicación hablada / Spoken location search
+
+La aplicación ya permite dibujar, pegar GeoJSON o usar coordenadas. Decir “vivo en la vereda San Sebastián” sería posible como una mejora futura mediante reconocimiento de voz y geocodificación. No está implementado en esta versión: los nombres de veredas pueden repetirse y el sistema tendría que mostrar coincidencias cercanas para que la persona confirme antes de mover el mapa. No debe convertir una coincidencia aproximada en la ubicación de una parcela sin confirmación.
+
+The current application supports drawing, GeoJSON and coordinates. Saying “I live in San Sebastián rural area” could be added later through speech recognition and geocoding. It is not implemented in this version: rural-place names can repeat, so the system would need to show nearby matches and require confirmation before moving the map. It must never turn an approximate match into a plot location without confirmation.
+
 ## Understand your land. Adapt to a changing climate.
 
 TerraVida acerca observaciones satelitales y contexto climático a pequeños productores, ayudándoles a comprender cambios en sus terrenos y priorizar inspecciones de campo. La herramienta no sustituye al agricultor, la asistencia técnica ni el conocimiento local.
@@ -31,6 +101,8 @@ El mismo resultado tiene tres niveles de utilidad:
 TerraVida no necesita conectar todas las fuentes disponibles para ser útil. En esta versión utiliza **Sentinel‑2 L2A** como fuente óptica principal por sus bandas multiespectrales y su resolución espacial adecuada para una primera lectura de parcelas; **NASA POWER** como contexto meteorológico regional; y **Copernicus DEM GLO‑30** para contexto de elevación y relieve. Cada fuente conserva su significado y sus limitaciones: no se mezclan para inventar una certeza mayor.
 
 Landsat, MapBiomas, vías, ríos, suelos, geología e hidrogeología no se presentan como evidencia integrada en el análisis actual. Algunas aparecen como fuentes candidatas en el catálogo, pero no participan en el resultado hasta contar con un conector, estadísticas por parcela, fecha, calidad y pruebas reproducibles. Es preferible declarar ese límite que mostrar una capa bonita sin poder explicar qué dato aporta.
+
+Cuando está disponible, TerraVida también identifica el municipio y departamento de la parcela mediante la geometría completa y la capa Municipio del MGN 2024 del DANE. Si la parcela toca o cruza un límite, lo informa como ambiguo; no inventa una ubicación por el nombre de la parcela.
 
 ## Cómo funciona
 
@@ -406,6 +478,8 @@ If the external provider fails validation or is unavailable, TerraVida returns a
 Copernicus DEM GLO-30 is integrated for parcel-level topographic context. TerraVida can calculate elevation statistics, derived slope, mean aspect, relief, valid coverage, resolution, source and limitations. It is a digital surface model and does not by itself prove soil quality, erosion, drainage, water availability or agricultural suitability.
 
 MapBiomas land cover, roads, rivers, soils, geology and hydrogeology are catalogued sources or future candidates, not current analysis inputs. They must not be described as integrated until an official file has been downloaded, validated, clipped to the parcel and used to calculate traceable statistics.
+
+When available, TerraVida also identifies the parcel's municipality and department from the complete geometry using the DANE MGN 2024 Municipality layer. If the parcel touches or crosses a boundary, it is reported as ambiguous; no location is invented from the parcel name.
 
 ## Fires and exports
 

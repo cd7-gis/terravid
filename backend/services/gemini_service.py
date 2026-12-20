@@ -1,5 +1,7 @@
 import json
+import logging
 import os
+import time
 from typing import Any
 
 import httpx
@@ -8,6 +10,7 @@ from config import Settings
 from schemas.assistant import AssistantResponse
 from schemas.explanation import ExplicacionAlerta
 
+logger = logging.getLogger(__name__)
 
 class GeminiService:
     def __init__(self, settings: Settings):
@@ -19,6 +22,51 @@ class GeminiService:
 
     def is_available(self) -> bool:
         return bool(self.api_key)
+
+    def _post(self, url: str, payload: dict[str, Any], operation: str) -> httpx.Response:
+        headers = {"Content-Type": "application/json", "x-goog-api-key": self.api_key or ""}
+        max_attempts = 3
+        for attempt in range(max_attempts):
+            try:
+                response = httpx.post(url, headers=headers, json=payload, timeout=30.0)
+                response.raise_for_status()
+                return response
+            except httpx.HTTPStatusError as error:
+                status = error.response.status_code
+                if status in (429, 503) and attempt < max_attempts - 1:
+                    delay = 0.5 * (2 ** attempt)
+                    logger.warning("Gemini %s temporalmente no disponible (HTTP %s); reintento %s/%s en %.1fs", operation, status, attempt + 1, max_attempts - 1, delay)
+                    time.sleep(delay)
+                    continue
+                raise RuntimeError(f"Gemini HTTP {status}") from error
+            except httpx.TimeoutException as error:
+                raise RuntimeError("Gemini timeout") from error
+        raise RuntimeError("Gemini no disponible")
+
+    @staticmethod
+    def _response_text(response: httpx.Response, operation: str) -> str:
+        try:
+            body = response.json()
+            text = body["candidates"][0]["content"]["parts"][0]["text"]
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            logger.warning("Gemini %s devolvió una estructura sin contenido JSON válido (%s)", operation, type(error).__name__)
+            raise ValueError("Gemini devolvió una respuesta vacía o incompatible") from error
+        if not isinstance(text, str) or not text.strip():
+            logger.warning("Gemini %s devolvió contenido vacío", operation)
+            raise ValueError("Gemini devolvió contenido vacío")
+        return text.strip()
+
+    @staticmethod
+    def _parse_json(text: str) -> dict[str, Any]:
+        cleaned = text.strip()
+        if cleaned.startswith("```") and cleaned.endswith("```"):
+            lines = cleaned.splitlines()
+            if len(lines) >= 3:
+                cleaned = "\n".join(lines[1:-1]).strip()
+        parsed = json.loads(cleaned)
+        if not isinstance(parsed, dict):
+            raise ValueError("Gemini devolvió JSON que no es un objeto")
+        return parsed
 
     def complete(self, contexto_hechos: dict[str, Any], idioma: str, strict: bool = False) -> ExplicacionAlerta:
         api_key = self.api_key
@@ -42,24 +90,18 @@ class GeminiService:
                 "responseSchema": ExplicacionAlerta.model_json_schema(),
             },
         }
+        response = self._post(url, payload, "explanation")
+        text = self._response_text(response, "explanation")
         try:
-            response = httpx.post(url, headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-                                  json=payload, timeout=30.0)
-            response.raise_for_status()
-            body = response.json()
-            text = body["candidates"][0]["content"]["parts"][0]["text"]
-            try:
-                parsed = json.loads(text)
-            except json.JSONDecodeError as error:
-                raise ValueError("Gemini devolvió JSON malformado") from error
-            try:
-                return ExplicacionAlerta.model_validate(parsed)
-            except Exception as error:
-                raise ValueError("Gemini devolvió una explicación incompatible con el esquema") from error
-        except httpx.HTTPStatusError as error:
-            raise RuntimeError(f"Gemini HTTP {error.response.status_code}") from error
-        except httpx.TimeoutException as error:
-            raise RuntimeError("Gemini timeout") from error
+            parsed = self._parse_json(text)
+        except (json.JSONDecodeError, ValueError) as error:
+            logger.warning("Gemini explanation devolvió JSON malformado (%s)", type(error).__name__)
+            raise ValueError("Gemini devolvió JSON malformado") from error
+        try:
+            return ExplicacionAlerta.model_validate(parsed)
+        except Exception as error:
+            logger.warning("Gemini explanation no cumple el esquema (%s)", type(error).__name__)
+            raise ValueError("Gemini devolvió una explicación incompatible con el esquema") from error
 
     def complete_assistant(self, context: dict[str, Any], question: str, idioma: str) -> AssistantResponse:
         api_key = self.api_key
@@ -107,16 +149,11 @@ class GeminiService:
                 "responseSchema": AssistantResponse.model_json_schema(),
             },
         }
+        response = self._post(url, payload, "assistant")
+        text = self._response_text(response, "assistant")
         try:
-            response = httpx.post(url, headers={"Content-Type": "application/json", "x-goog-api-key": api_key}, json=payload, timeout=30.0)
-            response.raise_for_status()
-            text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
-            try:
-                return AssistantResponse.model_validate(json.loads(text))
-            except (json.JSONDecodeError, ValueError) as error:
-                raise ValueError("Gemini devolvió una respuesta del asistente inválida") from error
-        except httpx.HTTPStatusError as error:
-            raise RuntimeError(f"Gemini HTTP {error.response.status_code}") from error
-        except httpx.TimeoutException as error:
-            raise RuntimeError("Gemini timeout") from error
+            return AssistantResponse.model_validate(self._parse_json(text))
+        except (json.JSONDecodeError, ValueError) as error:
+            logger.warning("Gemini assistant devolvió JSON incompatible (%s)", type(error).__name__)
+            raise ValueError("Gemini devolvió una respuesta del asistente inválida") from error
 

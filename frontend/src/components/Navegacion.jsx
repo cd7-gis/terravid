@@ -27,13 +27,14 @@ export default function Navegacion({ page, setPage, language, setLanguage, t }) 
   return <>
     <header className="topbar">
       <button type="button" className="brand brand-home" aria-label={language === "en" ? "Go to TerraVida home" : "Ir al inicio de TerraVida"} onClick={() => setPage("analyze")}><img className="brand-logo" src={logo} alt="" /><div><strong>{t("appName")}</strong><small>{t("tagline")}</small></div></button>
+      <div className="topbar-tools" aria-label={language === "en" ? "Language and accessibility controls" : "Controles de idioma y accesibilidad"}><SelectorIdioma language={language} onChange={setLanguage} t={t} /><AccessibilityBar language={language} /></div>
       <button type="button" className="menu-trigger" aria-label={open ? closeLabel : menuLabel} aria-expanded={open} aria-controls="terravida-side-nav" onClick={() => setOpen((value) => !value)}><span className="menu-trigger-icon">{open ? "×" : "☰"}</span><span>{language === "en" ? "Menu" : "Menú"}</span></button>
     </header>
     <div className={`nav-scrim ${open ? "visible" : ""}`} aria-hidden="true" onClick={() => setOpen(false)} />
     <aside id="terravida-side-nav" className={`side-nav ${open ? "open" : ""}`} aria-label={language === "en" ? "Main navigation" : "Navegación principal"}>
       <div className="side-nav-head"><div><span className="eyebrow">TerraVida</span><strong>{language === "en" ? "Explore the platform" : "Explora la plataforma"}</strong></div><button type="button" className="side-nav-close" aria-label={closeLabel} onClick={() => setOpen(false)}>×</button></div>
       <nav className="side-nav-links">{items.map(([key, label]) => <button key={key} className={page === key ? "active" : ""} onClick={() => { setPage(key); setOpen(false); }}><NavIcon name={key} /><span>{label}</span>{page === key && <span className="nav-current" aria-hidden="true" />}</button>)}</nav>
-      <div className="side-nav-footer"><SelectorIdioma language={language} onChange={setLanguage} t={t} /><AccessibilityBar language={language} /></div>
+      <div className="side-nav-footer"><span className="side-nav-hint">{language === "en" ? "Language and accessibility controls are also available in the top bar." : "Los controles de idioma y accesibilidad también están en la barra superior."}</span></div>
     </aside>
   </>;
 }

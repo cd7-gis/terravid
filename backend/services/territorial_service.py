@@ -20,6 +20,7 @@ from rasterio.merge import merge
 from rasterio.transform import Affine
 from rasterio.warp import calculate_default_transform, reproject, transform_geom
 from shapely.geometry import mapping, shape
+from services.administrative_service import AdministrativeService
 
 
 class TerritorialService:
@@ -31,10 +32,11 @@ class TerritorialService:
     CACHE_SCHEMA_VERSION = "2"
     BUCKET_URL = "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com"
 
-    def __init__(self, cache_dir: str | Path | None = None):
+    def __init__(self, cache_dir: str | Path | None = None, administrative_service: AdministrativeService | None = None):
         root = Path(cache_dir) if cache_dir else Path(__file__).resolve().parent.parent / "cache" / "territorial_dem"
         root.mkdir(parents=True, exist_ok=True)
         self.cache_dir = root
+        self.administrative_service = administrative_service
 
     @staticmethod
     def _tile_name(lon: float, lat: float) -> str:
@@ -146,7 +148,8 @@ class TerritorialService:
     def analyze(self, geometry: dict[str, Any]) -> dict[str, Any]:
         parcel = shape(geometry)
         if parcel.is_empty or not parcel.is_valid or parcel.geom_type not in {"Polygon", "MultiPolygon"}:
-            return {"status": "partial", "layers": [self._empty_layer("error_de_fuente", "La geometría de la parcela no es válida para el contexto territorial.")], "limitations": ["No fue posible calcular el contexto territorial porque la geometría no es válida."]}
+            return {"status": "partial", "administrative": self.administrative_service.resolve(geometry) if self.administrative_service else None, "layers": [self._empty_layer("error_de_fuente", "La geometría de la parcela no es válida para el contexto territorial.")], "limitations": ["No fue posible calcular el contexto territorial porque la geometría no es válida."]}
+        administrative = self.administrative_service.resolve(geometry) if self.administrative_service else None
         context_bounds = self._context_bounds(parcel)
         tile_names = self._tile_names_for_bounds(context_bounds)
         processing_crs = self._processing_crs(parcel)
@@ -168,7 +171,7 @@ class TerritorialService:
             count = int(np.count_nonzero(valid))
             total = int(np.count_nonzero(inside))
             if count == 0 or total == 0:
-                return {"status": "partial", "layers": [self._empty_layer("sin_cobertura", "El DEM no tiene píxeles válidos dentro de la parcela.")], "limitations": ["La cobertura válida del DEM dentro de la parcela es cero."]}
+                return {"status": "partial", "administrative": administrative, "layers": [self._empty_layer("sin_cobertura", "El DEM no tiene píxeles válidos dentro de la parcela.")], "limitations": ["La cobertura válida del DEM dentro de la parcela es cero."]}
             sample = metric_values[valid]
             dx = abs(metric_transform.a)
             dy = abs(metric_transform.e)
@@ -201,5 +204,5 @@ class TerritorialService:
         except (rasterio.errors.RasterioIOError, ValueError, OSError) as error:
             layer["error_type"] = type(error).__name__
             layer["limitations"] = ["La fuente DEM no respondió o el tile no está disponible para la parcela."]
-        return {"status": "available" if layer["status"] == "integrada" else "partial", "generated_at": datetime.now(timezone.utc).isoformat(),
+        return {"status": "available" if layer["status"] == "integrada" else "partial", "generated_at": datetime.now(timezone.utc).isoformat(), "administrative": administrative,
                 "parcel_crs": "EPSG:4326", "layers": [layer], "limitations": layer["limitations"]}

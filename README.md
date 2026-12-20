@@ -68,12 +68,6 @@ These screenshots show TerraVida's actual flow: locate a plot, analyze it, read 
 
 ![Ayuda sobre capas territoriales / Territorial-layer help](docs/screenshots/25-help-territorial.png)
 
-### Ubicación hablada / Spoken location search
-
-La aplicación ya permite dibujar, pegar GeoJSON o usar coordenadas. Decir “vivo en la vereda San Sebastián” sería posible como una mejora futura mediante reconocimiento de voz y geocodificación. No está implementado en esta versión: los nombres de veredas pueden repetirse y el sistema tendría que mostrar coincidencias cercanas para que la persona confirme antes de mover el mapa. No debe convertir una coincidencia aproximada en la ubicación de una parcela sin confirmación.
-
-The current application supports drawing, GeoJSON and coordinates. Saying “I live in San Sebastián rural area” could be added later through speech recognition and geocoding. It is not implemented in this version: rural-place names can repeat, so the system would need to show nearby matches and require confirmation before moving the map. It must never turn an approximate match into a plot location without confirmation.
-
 ## Understand your land. Adapt to a changing climate.
 
 TerraVida acerca observaciones satelitales y contexto climático a pequeños productores, ayudándoles a comprender cambios en sus terrenos y priorizar inspecciones de campo. La herramienta no sustituye al agricultor, la asistencia técnica ni el conocimiento local.

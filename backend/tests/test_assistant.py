@@ -108,6 +108,53 @@ def test_assistant_validator_allows_numbers_from_trusted_date_facts(monkeypatch,
     assert result.json()["validacion"] == "accepted"
 
 
+def test_assistant_validator_rejects_regional_rain_as_parcel_measurement(monkeypatch, tmp_path):
+    response = AssistantResponse(respuesta="La parcela recibió 100 mm de lluvia.", evidencias_utilizadas=["H6"])
+    client, _ = setup(monkeypatch, tmp_path, FakeGemini(response=response))
+    assert client.post("/analisis/" + "a" * 32 + "/preguntar", json={"pregunta": "¿Cuánta lluvia cayó?"}).json()["origen"] == "plantilla"
+
+
+def test_assistant_validator_rejects_future_source_claim(monkeypatch, tmp_path):
+    response = AssistantResponse(respuesta="MapBiomas muestra que el suelo es apto.", evidencias_utilizadas=[])
+    client, _ = setup(monkeypatch, tmp_path, FakeGemini(response=response))
+    assert client.post("/analisis/" + "a" * 32 + "/preguntar", json={"pregunta": "¿Qué fuente se usó?"}).json()["origen"] == "plantilla"
+
+
+def test_assistant_validator_rejects_unsupported_treatment(monkeypatch, tmp_path):
+    response = AssistantResponse(respuesta="Aplica fertilizante esta semana.", evidencias_utilizadas=[])
+    client, _ = setup(monkeypatch, tmp_path, FakeGemini(response=response))
+    assert client.post("/analisis/" + "a" * 32 + "/preguntar", json={"pregunta": "¿Qué hago?"}).json()["origen"] == "plantilla"
+
+
+def test_assistant_accepts_truncated_and_rounded_ndvi_but_rejects_invented_or_wrong_indicator(monkeypatch, tmp_path):
+    import main
+    stored_result = sample_result() | {"ndvi_medio": 0.8586565256118774, "gndvi_medio": 0.7}
+    storage = StorageService(Path(tmp_path) / "numeric-assistant.sqlite3")
+    created = datetime.now(timezone.utc)
+    storage.put_analysis_result("n" * 32, "numeric-plot", stored_result, created, created + timedelta(hours=1), parcel_version_id="v" * 24, geometry_hash="n" * 64)
+    monkeypatch.setattr(main, "storage", storage)
+    client = TestClient(main.app)
+    for value in ("0.858", "0.859"):
+        response = AssistantResponse(respuesta=f"El NDVI observado es {value}.", evidencias_utilizadas=["H1"])
+        monkeypatch.setattr(main, "gemini", FakeGemini(response=response))
+        body = client.post("/analisis/" + "n" * 32 + "/preguntar", json={"pregunta": "¿Cuál es el NDVI?"}).json()
+        assert body["origen"] == "gemini"
+    for response_text in ("El NDVI observado es 0.123.", "El NDVI observado es 0.700."):
+        response = AssistantResponse(respuesta=response_text, evidencias_utilizadas=["H1"])
+        monkeypatch.setattr(main, "gemini", FakeGemini(response=response))
+        body = client.post("/analisis/" + "n" * 32 + "/preguntar", json={"pregunta": "¿Cuál es el NDVI?"}).json()
+        assert body["origen"] == "plantilla"
+
+
+def test_assistant_audits_provider_rejection_reason(monkeypatch, tmp_path):
+    response = AssistantResponse(respuesta="El NDVI observado es 0.123.", evidencias_utilizadas=["H1"])
+    client, storage = setup(monkeypatch, tmp_path, FakeGemini(response=response))
+    body = client.post("/analisis/" + "a" * 32 + "/preguntar", json={"pregunta": "¿Cuál es el NDVI?"}).json()
+    audit = storage.get_assistant_query(body["query_id"])
+    assert body["origen"] == "plantilla"
+    assert audit["provider_error"] and "cifra no respaldada" in audit["provider_error"]
+
+
 def test_assistant_receives_parcel_dem_facts(monkeypatch, tmp_path):
     import main
     result = sample_result() | {"territorial_context": {"layers": [{
@@ -125,6 +172,23 @@ def test_assistant_receives_parcel_dem_facts(monkeypatch, tmp_path):
     body = TestClient(main.app).post("/analisis/" + "c" * 32 + "/preguntar", json={"pregunta": "¿Qué características topográficas tiene mi parcela?"}).json()
     assert body["datos_utilizados"]["facts"]["T1_elevation_mean_m"] == 1315.3
     assert body["datos_utilizados"]["facts"]["T1_slope_mean_deg"] == 10.9
+
+
+def test_assistant_exposes_selected_audience_and_methodology_catalog(monkeypatch, tmp_path):
+    response = AssistantResponse(
+        respuesta="El NDVI relaciona dos bandas de Sentinel-2; revisa la fecha y la zona marcada.",
+        evidencias_utilizadas=["H1", "M1_ndvi_formula"],
+        que_observar_en_campo=["Compara la zona marcada con el cultivo."],
+        limitaciones=[],
+        que_no_puede_concluir=[],
+    )
+    client, _ = setup(monkeypatch, tmp_path, FakeGemini(response=response))
+    body = client.post(
+        "/analisis/" + "a" * 32 + "/preguntar",
+        json={"pregunta": "¿Cómo se calcula el índice?", "audiencia": "estudiante"},
+    ).json()
+    assert body["datos_utilizados"]["audiencia"] == "estudiante"
+    assert body["datos_utilizados"]["evidence_catalog"]["M1_ndvi_formula"]["fuente"] == "metodología TerraVida"
 
 
 def test_assistant_receives_verified_fire_context_for_same_parcel(monkeypatch, tmp_path):

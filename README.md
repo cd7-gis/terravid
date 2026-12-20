@@ -14,6 +14,24 @@ Interpretar índices de vegetación, nubosidad y precipitación puede ser difíc
 
 **Beneficio potencial:** menor barrera para consultar información territorial y preparar una inspección. No se presenta como impacto demostrado en comunidades: todavía no existe una evaluación formal con usuarios ni validación agronómica de campo.
 
+### ¿Por qué importa para una familia campesina?
+
+Una familia puede necesitar una primera lectura de su parcela, pero no siempre puede pagar un análisis profesional, contratar un levantamiento cartográfico o interpretar por sí sola un mapa técnico. TerraVida reduce esa primera barrera: permite delimitar el terreno, consultar observaciones satelitales y entender qué muestran —y qué no muestran— antes de decidir qué revisar en campo o qué preguntar a un técnico.
+
+TerraVida **no reemplaza** a un agrónomo, una organización campesina ni el conocimiento de quien trabaja la tierra. Su promesa es más concreta y responsable: ofrecer una primera caracterización accesible, trazable y útil para que la familia no tenga que empezar desde cero. Una señal satelital no es una sentencia; es una pregunta mejor formulada para la visita al cultivo.
+
+El mismo resultado tiene tres niveles de utilidad:
+
+- **Productor o familia:** una explicación en lenguaje cotidiano sobre la fecha, las zonas observadas, la calidad de los datos y qué conviene mirar directamente.
+- **Estudiante:** una forma de relacionar valores, bandas, índices y fórmulas con un caso territorial real, sin ocultar la incertidumbre ni presentar un índice como diagnóstico.
+- **Profesional o técnico:** una preevaluación documentada con indicadores, cobertura, histórico, contexto topográfico y limitaciones que puede ahorrar tiempo de revisión inicial y orientar la conversación con la comunidad. No sustituye la visita, el muestreo ni la recomendación profesional.
+
+### Fuentes elegidas y límites de alcance
+
+TerraVida no necesita conectar todas las fuentes disponibles para ser útil. En esta versión utiliza **Sentinel‑2 L2A** como fuente óptica principal por sus bandas multiespectrales y su resolución espacial adecuada para una primera lectura de parcelas; **NASA POWER** como contexto meteorológico regional; y **Copernicus DEM GLO‑30** para contexto de elevación y relieve. Cada fuente conserva su significado y sus limitaciones: no se mezclan para inventar una certeza mayor.
+
+Landsat, MapBiomas, vías, ríos, suelos, geología e hidrogeología no se presentan como evidencia integrada en el análisis actual. Algunas aparecen como fuentes candidatas en el catálogo, pero no participan en el resultado hasta contar con un conector, estadísticas por parcela, fecha, calidad y pruebas reproducibles. Es preferible declarar ese límite que mostrar una capa bonita sin poder explicar qué dato aporta.
+
 ## Cómo funciona
 
 1. El usuario delimita una parcela en el mapa, con coordenadas o GeoJSON.
@@ -243,6 +261,24 @@ The page has a practical purpose: it helps check a file received from a technici
 ### Problem and solution
 
 Vegetation indices, cloud cover and rainfall are difficult to interpret without geospatial tools. TerraVida combines a user-delimited plot, Sentinel-2 observations, NASA POWER context and deterministic quality controls. Module 3 assigns an inspection priority and creates a structured explanation with a deterministic fallback.
+
+### Why this matters for a smallholder family
+
+A family may need a first reading of its plot but may not be able to pay for a professional assessment, commission a mapping survey or interpret a technical map on its own. TerraVida lowers that first barrier: it lets people delimit the land, consult satellite observations and understand what they do—and do not—show before deciding what to inspect in the field or what to ask a technician.
+
+TerraVida **does not replace** an agronomist, a farmers' organization or local knowledge. Its promise is more precise and responsible: provide an accessible, traceable and useful first characterization so the family does not have to start from zero. A satellite signal is not a verdict; it is a better question for the field visit.
+
+The same result has three levels of value:
+
+- **Producer or family:** a plain-language explanation of the date, observed zones, data quality and what to check directly.
+- **Student:** a way to connect values, bands, indices and formulas with a real territorial case, without hiding uncertainty or treating an index as a diagnosis.
+- **Professional or technician:** a documented pre-assessment with indicators, coverage, history, topographic context and limitations that can save time in an initial review and improve the conversation with the community. It does not replace field visits, sampling or professional recommendations.
+
+### Selected sources and scope limits
+
+TerraVida does not need to connect every available source to be useful. This version uses **Sentinel-2 L2A** as its main optical source because of its multispectral bands and spatial resolution for a first plot reading; **NASA POWER** as regional meteorological context; and **Copernicus DEM GLO-30** for elevation and relief context. Each source keeps its own meaning and limitations; they are not combined to manufacture greater certainty.
+
+Landsat, MapBiomas, roads, rivers, soils, geology and hydrogeology are not presented as integrated evidence in the current analysis. Some appear as candidate sources in the catalogue, but they do not participate in results until a connector, parcel-level statistics, date, quality controls and reproducible tests exist. It is better to state that limit than to display a layer whose contribution cannot be explained.
 
 The **TerraVida Assistant** is tied to an `analysis_id` through `POST /analisis/{analysis_id}/preguntar`. It retrieves stored evidence from the backend, supports guided or free questions, and returns an answer, evidence, field checks and limitations in a validated schema. If Gemini or Mistral is unavailable, it displays a clearly identified deterministic alternative. Each query is audited with plot, geometry version, actual provider, validation status and response time. There is no persistent conversational memory or invented territorial context.
 

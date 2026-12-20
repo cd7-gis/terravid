@@ -67,6 +67,21 @@ logger = logging.getLogger(__name__)
 ANALYSIS_SCHEMA_VERSION = "1"
 ANALYSIS_ID_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 ASSISTANT_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?\d+(?:[.,]\d+)?")
+ASSISTANT_NUMERIC_TOLERANCES = {
+    "H1": 0.001, "H12": 0.001, "H13": 0.001, "H14": 0.001, "H2": 0.01, "H3": 0.01,
+    "H5": 0.05, "H6": 0.05, "H15": 0.05, "H16": 0.05, "H8": 0.01, "H9": 0.01,
+    "T1_elevation_mean_m": 0.05, "T1_slope_mean_deg": 0.01,
+}
+ASSISTANT_FACT_LABELS = {
+    "H1": ("ndvi",), "H12": ("gndvi",), "H13": ("ndre",), "H14": ("evi",),
+    "H2": ("vci",), "H3": ("anomalia ndvi", "anomalía ndvi"),
+    "H5": ("píxeles válidos", "pixeles validos", "valid pixels"),
+    "H6": ("lluvia", "precipitación", "precipitacion", "rainfall"),
+    "H15": ("lluvia", "precipitación", "precipitacion", "rainfall"),
+    "H16": ("lluvia", "precipitación", "precipitacion", "rainfall"),
+    "T1_elevation_mean_m": ("elevación", "elevacion", "elevation"),
+    "T1_slope_mean_deg": ("pendiente", "slope"),
+}
 
 CHECKS: dict[str, dict[str, str | None]] = {
     "planetary_computer_catalog": {"status": "not_checked", "last_checked": None, "detail": "Sin comprobación explícita."},
@@ -372,7 +387,7 @@ def _facts(result: dict[str, Any], conditions: list[str]) -> dict[str, Any]:
     return {key: value for key, value in facts.items() if value is not None}
 
 
-def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_result: dict[str, Any] | None = None) -> dict[str, Any]:
+def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_result: dict[str, Any] | None = None, audiencia: str = "productor") -> dict[str, Any]:
     calculated = calculate_priority(result)
     facts = _facts(result, calculated["condiciones_activadas"])
     facts.update({"area_hectareas": result.get("area_hectareas"), "parcel_version_id": stored.get("parcel_version_id"),
@@ -390,6 +405,24 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_resu
         if producer_context:
             facts[f"T{layer_index}_producer_context"] = producer_context
     facts = {key: value for key, value in facts.items() if value is not None}
+    facts.update({
+        "M1_ndvi_formula": "NDVI = (B08 - B04) / (B08 + B04)",
+        "M2_gndvi_formula": "GNDVI = (B08 - B03) / (B08 + B03)",
+        "M3_ndre_formula": "NDRE = (B8A - B05) / (B8A + B05)",
+        "M4_evi_formula": "EVI = 2.5 * (B08 - B04) / (B08 + 6*B04 - 7.5*B02 + 1)",
+    })
+    evidence_catalog = {
+        "H1": {"nombre": "NDVI medio", "unidad": "adimensional", "fuente": "Sentinel-2 L2A", "periodo": result.get("fecha_ultima_observacion")},
+        "H5": {"nombre": "píxeles válidos", "unidad": "% de la parcela", "fuente": "Sentinel-2 L2A + máscara SCL", "periodo": result.get("fecha_ultima_observacion")},
+        "H6": {"nombre": "lluvia acumulada", "unidad": "mm regionales", "fuente": "NASA POWER", "periodo": "ventana disponible"},
+        "H11": {"nombre": "calidad de datos", "unidad": "categoría", "fuente": "controles de TerraVida", "periodo": result.get("fecha_ultima_observacion")},
+        "T1_elevation_mean_m": {"nombre": "elevación media", "unidad": "m", "fuente": "Copernicus DEM GLO-30", "periodo": "cobertura del DEM"},
+        "T1_slope_mean_deg": {"nombre": "pendiente media", "unidad": "grados", "fuente": "Copernicus DEM GLO-30", "periodo": "cobertura del DEM"},
+        "M1_ndvi_formula": {"nombre": "fórmula NDVI", "unidad": "metodológica", "fuente": "metodología TerraVida", "periodo": "versión del algoritmo"},
+        "M2_gndvi_formula": {"nombre": "fórmula GNDVI", "unidad": "metodológica", "fuente": "metodología TerraVida", "periodo": "versión del algoritmo"},
+        "M3_ndre_formula": {"nombre": "fórmula NDRE", "unidad": "metodológica", "fuente": "metodología TerraVida", "periodo": "versión del algoritmo"},
+        "M4_evi_formula": {"nombre": "fórmula EVI", "unidad": "metodológica", "fuente": "metodología TerraVida", "periodo": "versión del algoritmo"},
+    }
     source_names = [source.get("fuente") for source in result.get("fuentes", []) if isinstance(source, dict) and source.get("fuente")]
     fire_context: dict[str, Any] = {"available": False, "analysis_id": None, "indicators": {}, "limitations": []}
     if isinstance(fire_result, dict):
@@ -410,6 +443,7 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_resu
     territorial_source = integrated_layers[0] if integrated_layers else None
     return {
         "analysis_id": stored.get("analysis_id"),
+        "audiencia": audiencia,
         "parcel": {"id": stored["parcela_id"], "geometry_version": stored.get("parcel_version_id"), "geometry_hash": stored.get("geometry_hash")},
         "observation": {"date": result.get("fecha_ultima_observacion"), "sensor": "Sentinel-2 L2A" if source_names else None,
                         "indices": {key: result.get(key) for key in ("ndvi_medio", "gndvi_medio", "ndre_medio", "evi_medio", "vci_medio", "anomalia_ndvi_porcentaje")},
@@ -424,6 +458,7 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_resu
             "limitations": territorial.get("limitations", []) if isinstance(territorial, dict) else [],
         },
         "facts": facts,
+        "evidence_catalog": {key: value for key, value in evidence_catalog.items() if key in facts},
         "limitations": [*result.get("limitaciones", []), *fire_context.get("limitations", [])],
         "sources": source_names,
     }
@@ -454,14 +489,61 @@ def _assistant_numbers(value: Any) -> set[str]:
     return set()
 
 
+def _assistant_numeric_claims(text: str) -> list[tuple[str, float, int, int]]:
+    claims = []
+    for match in ASSISTANT_NUMBER_RE.finditer(text):
+        token = match.group(0).replace(",", ".")
+        try:
+            claims.append((token, float(token), match.start(), match.end()))
+        except ValueError:
+            continue
+    return claims
+
+
+def _assistant_claim_labels(text: str, start: int, end: int) -> set[str]:
+    window = text[max(0, start - 20):min(len(text), end + 20)].lower()
+    return {
+        key for key, labels in ASSISTANT_FACT_LABELS.items()
+        if any(re.search(rf"(?<![a-záéíóúü]){re.escape(label)}(?![a-záéíóúü])", window) for label in labels)
+    }
+
+
+def _assistant_numeric_fact_matches(number: float, facts: dict[str, Any], labels: set[str]) -> list[str]:
+    candidates = labels or set(ASSISTANT_NUMERIC_TOLERANCES)
+    matches = []
+    for key in candidates:
+        value = facts.get(key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            continue
+        tolerance = ASSISTANT_NUMERIC_TOLERANCES.get(key)
+        if tolerance is not None and abs(number - float(value)) <= tolerance:
+            matches.append(key)
+    return matches
+
+
 def _validate_assistant_response(candidate: AssistantResponse, context: dict[str, Any]) -> AssistantResponse:
     allowed = set(context["facts"])
     if any(reference not in allowed for reference in candidate.evidencias_utilizadas):
         raise ValueError("referencia de evidencia inexistente")
     text = " ".join([candidate.respuesta, *candidate.que_observar_en_campo, *candidate.limitaciones, *candidate.que_no_puede_concluir]).lower()
-    prohibited = ("tiene una enfermedad", "está enfermo", "tiene hongo", "tiene plaga", "la causa es", "aplique ", "necesita aplicar", "has a disease", "has fungus", "has a pest", "the cause is", "apply ")
+    prohibited = ("tiene una enfermedad", "está enfermo", "tiene hongo", "tiene plaga", "la causa es", "has a disease", "has fungus", "has a pest", "the cause is")
     if any(phrase in text for phrase in prohibited):
         raise ValueError("contiene una afirmación o recomendación no permitida")
+    regional_rain_claims = (
+        "la parcela recibió", "lluvia de la parcela", "precipitación de la parcela", "llovió en la parcela",
+        "rainfall on the plot", "the plot received", "rain on the plot",
+    )
+    if "H6" in allowed and any(phrase in text for phrase in regional_rain_claims):
+        raise ValueError("NASA POWER es contexto regional, no lluvia medida en la parcela")
+    future_sources = ("landsat", "mapbiomas", "openstreetmap", "vías", "vias", "ríos", "rios", "geología", "geologia", "hidrogeología", "hidrogeologia")
+    source_denial = ("no está integrado", "no esta integrado", "no se usa", "no está disponible", "no esta disponible", "fuente futura", "future source", "not integrated", "not available")
+    if any(source in text for source in future_sources) and not any(denial in text for denial in source_denial):
+        raise ValueError("usa una fuente que TerraVida no tiene integrada")
+    unsupported_actions = ("fertilizante", "fungicida", "herbicida", "insecticida", "tratamiento", "dosis de riego", "cantidad de riego")
+    action_verbs = ("aplica", "aplicar", "aplique", "fumiga", "fumigar", "fertiliza", "fertilizar", "riega", "regar")
+    if any(verb in text and action in text for verb in action_verbs for action in unsupported_actions):
+        if not any(denial in text for denial in ("no recomiendo", "no recomienda", "no se recomienda", "no puede", "no puedo", "sin recomendar", "do not recommend", "cannot recommend")):
+            raise ValueError("contiene una recomendación agronómica no respaldada")
     trusted_values = [context["facts"], context.get("observation", {}), context.get("parcel", {}).get("id", "")]
     trusted_values.extend(context.get("limitations", []))
     allowed_numbers: set[str] = set()
@@ -470,9 +552,27 @@ def _validate_assistant_response(candidate: AssistantResponse, context: dict[str
             normalized = number.replace(",", ".")
             allowed_numbers.add(normalized)
             allowed_numbers.add(normalized.lstrip("+-"))
-    for number in ASSISTANT_NUMBER_RE.findall(text):
-        if number.replace(",", ".") not in allowed_numbers:
-            raise ValueError(f"cifra no respaldada: {number}")
+    for token, number, start, end in _assistant_numeric_claims(text):
+        labels = _assistant_claim_labels(text, start, end)
+        label_numbers = set()
+        for label in labels:
+            label_numbers |= _assistant_numbers(context["facts"].get(label))
+        if token.startswith("-") and token in allowed_numbers:
+            continue
+        if labels and (token in label_numbers or token.lstrip("+-") in label_numbers):
+            continue
+        if not labels and (token in allowed_numbers or token.lstrip("+-") in allowed_numbers):
+            continue
+        matches = _assistant_numeric_fact_matches(number, context["facts"], labels)
+        if len(matches) != 1:
+            raise ValueError(f"cifra no respaldada: {token}")
+    unit_claims = ((("ndvi", "gndvi", "ndre", "evi", "vci"), ("mm", "milímetros", "milimetros", "grados", "degrees")), (("pendiente", "slope"), ("mm", "milímetros", "milimetros")), (("elevación", "elevacion", "elevation"), ("mm", "porcentaje", "%")))
+    for labels, units in unit_claims:
+        for label in labels:
+            for match in re.finditer(re.escape(label), text):
+                local_context = text[max(0, match.start() - 32):match.end() + 32]
+                if any(unit in local_context for unit in units):
+                    raise ValueError("unidad incompatible con el indicador citado")
     return candidate
 
 
@@ -503,10 +603,20 @@ def _assistant_fallback(context: dict[str, Any], idioma: str) -> AssistantRespon
     quality = facts.get("H11") or "no disponible"
     coverage = facts.get("H5")
     summary = ", ".join(available_indices) if available_indices else "no hay índices ópticos disponibles"
+    slope = facts.get("T1_slope_mean_deg")
+    elevation = facts.get("T1_elevation_mean_m")
+    rain = facts.get("H6")
     if idioma == "en":
         response = f"For the observation on {date}, TerraVida has {summary}. The image quality for the plot is {quality}"
         if isinstance(coverage, (int, float)):
             response += f" and covers {coverage:.1f}% of the plot"
+        if isinstance(slope, (int, float)):
+            response += f". The available terrain context reports a mean slope of {slope:.3f} degrees"
+            if isinstance(elevation, (int, float)):
+                response += f" and mean elevation of {elevation:.3f} metres"
+            response += "; these values describe relief and should be checked in the field"
+        if isinstance(rain, (int, float)):
+            response += f". NASA POWER provides regional rainfall context of {rain:.3f} mm, not a direct plot measurement"
         response += ". These are satellite observations, not an agronomic diagnosis."
         observe = ["Compare the observation date and the marked area with the plants you see in the field.", "Record differences between zones and ask a technical adviser for help if they persist."]
         limitations = ["The temporal reference is not available in this analysis.", *context["limitations"]]
@@ -515,11 +625,18 @@ def _assistant_fallback(context: dict[str, Any], idioma: str) -> AssistantRespon
         response = f"Para la observación del {date}, TerraVida encontró {summary}. La calidad de la imagen para tu parcela es {quality}"
         if isinstance(coverage, (int, float)):
             response += f" y cubre el {coverage:.1f}% del terreno marcado"
+        if isinstance(slope, (int, float)):
+            response += f". El contexto del terreno reporta una pendiente media de {slope:.3f} grados"
+            if isinstance(elevation, (int, float)):
+                response += f" y una elevación media de {elevation:.3f} metros"
+            response += "; estos valores describen el relieve y conviene compararlos con lo que ves en campo"
+        if isinstance(rain, (int, float)):
+            response += f". NASA POWER aporta un contexto regional de lluvia de {rain:.3f} mm, no una medición directa de la parcela"
         response += ". Son observaciones satelitales, no un diagnóstico agronómico."
         observe = ["Compara la fecha y el área señalada con las plantas que ves en campo.", "Anota diferencias entre zonas, como hojas con distinto color, lugares donde haya menos plantas o el cultivo se vea más despejado, y pide apoyo técnico si persisten."]
         limitations = ["Este análisis no tiene una referencia temporal suficiente para comparar.", *context["limitations"]]
         cannot = ["No puede confirmar una enfermedad, un incendio ni la causa de un cambio espectral."]
-    evidence = [key for key in ("H1", "H4", "H5", "H11") if key in facts]
+    evidence = [key for key in ("H1", "H4", "H5", "H11", "H6", "T1_slope_mean_deg", "T1_elevation_mean_m") if key in facts]
     return AssistantResponse(respuesta=response, evidencias_utilizadas=evidence, que_observar_en_campo=observe, limitaciones=limitations[:6], que_no_puede_concluir=cannot)
 
 
@@ -545,7 +662,7 @@ def ask_analysis(analysis_id: str, request: AssistantQuestionRequest) -> dict[st
         if fire_result is None or fire_result.get("parcela_id") != stored.get("parcela_id") or fire_result.get("parcel_version_id") != stored.get("parcel_version_id"):
             raise HTTPException(status_code=404, detail="El análisis de incendio no existe o no pertenece a esta parcela.")
         fire_result = {**fire_result.get("result", {}), "fire_analysis_id": request.fire_analysis_id}
-    context = _assistant_context(stored, result, fire_result)
+    context = _assistant_context(stored, result, fire_result, request.audiencia)
     requested = settings.llm_provider
     started = time.perf_counter()
     response = None
@@ -578,13 +695,14 @@ def ask_analysis(analysis_id: str, request: AssistantQuestionRequest) -> dict[st
         "parcel_version_id": stored.get("parcel_version_id"), "question": request.pregunta, "provider_requested": requested,
         "provider_used": provider_used, "call_status": call_status, "validation_status": validation_status,
         "evidence_json": json.dumps(response.evidencias_utilizadas, ensure_ascii=False), "result_json": json.dumps(response.model_dump(), ensure_ascii=False),
-        "created_at": datetime.now(timezone.utc).isoformat(), "latency_ms": latency_ms})
+        "created_at": datetime.now(timezone.utc).isoformat(), "latency_ms": latency_ms, "provider_error": failure_detail})
     return {"query_id": query_id, "analysis_id": analysis_id, "respuesta": response.model_dump(), "origen": provider_used,
             "validacion": validation_status, "estado": "respuesta_disponible" if provider_used != "plantilla" else "alternativa_determinista",
             "capacidades": {"observacion": True, "comparacion_temporal": context["temporal_change"]["available"],
                             "incendios": context["fire_analysis"]["available"], "territorio": context["territorial_context"]["available"]},
             "datos_utilizados": {"analysis_id": analysis_id, "parcela_id": stored["parcela_id"], "parcel_version_id": stored.get("parcel_version_id"),
-                                 "geometry_hash": stored.get("geometry_hash"), "facts": context["facts"], "sources": context["sources"], "limitations": context["limitations"]},
+                                 "geometry_hash": stored.get("geometry_hash"), "audiencia": request.audiencia, "facts": context["facts"],
+                                 "evidence_catalog": context["evidence_catalog"], "sources": context["sources"], "limitations": context["limitations"]},
             "provider_error": failure_detail}
 
 

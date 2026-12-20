@@ -1,0 +1,7 @@
+import { methodologyContent, references } from "../data/methodology";
+import FormulaBlock from "../components/FormulaBlock";
+
+export default function MetodologiaPage({ language }) {
+  const content = methodologyContent[language === "en" ? "en" : "es"];
+  return <main className="info-page methodology-page"><div className="page-heading"><span className="eyebrow">{content.eyebrow}</span><h1>{content.title}</h1><p>{content.intro}</p></div><section className="methodology-intro"><h2>{content.basicsTitle}</h2><ul>{content.basics.map((item) => <li key={item}>{item}</li>)}</ul></section><h2 className="methodology-section-title">{content.implemented}</h2><div className="methodology-grid">{content.items.map((item) => <details className="methodology-card" key={item.name} open={item.name === "NDVI"}><summary><strong>{item.name}</strong><span>{item.full}</span></summary><div><FormulaBlock formula={item.formula} label={item.name} /><h3>{content.variable}</h3><p>{item.variables}</p><h3>{content.bands}</h3><p>{item.bands}</p><h3>{content.rangesTitle}</h3><p>{content.ranges[item.name]}</p><h3>{content.interpretation}</h3><p>{item.interpretation}</p><h3>{content.limitations}</h3><p>{item.limitations}</p></div></details>)}</div><p className="methodology-note">{content.notImplemented}</p><section className="methodology-references"><h2>{content.references}</h2><ul>{references.map((reference) => <li key={reference.url}><a href={reference.url} target="_blank" rel="noreferrer">{reference.label}</a></li>)}</ul></section></main>;
+}

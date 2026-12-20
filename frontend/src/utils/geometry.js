@@ -41,8 +41,48 @@ export function approximateAreaHa(geometry) {
   return Math.abs(area) / 2 / 10000;
 }
 
+export function approximatePerimeterM(geometry) {
+  if (!geometry || geometry.type !== "Polygon" || !geometry.coordinates?.[0]) return null;
+  const ring = geometry.coordinates[0];
+  const lat0 = ring.reduce((sum, [, lat]) => sum + lat, 0) / ring.length;
+  const x = 111320 * Math.cos((lat0 * Math.PI) / 180);
+  const y = 110540;
+  let perimeter = 0;
+  for (let index = 0; index < ring.length - 1; index += 1) {
+    const [lon1, lat1] = ring[index]; const [lon2, lat2] = ring[index + 1];
+    perimeter += Math.hypot((lon2 - lon1) * x, (lat2 - lat1) * y);
+  }
+  return perimeter;
+}
+
 export function downloadGeoJSON(geometry, filename = "terravid-parcela.geojson") {
   const blob = new Blob([JSON.stringify(geometry, null, 2)], { type: "application/geo+json" });
   const url = URL.createObjectURL(blob); const anchor = document.createElement("a");
   anchor.href = url; anchor.download = filename; anchor.click(); URL.revokeObjectURL(url);
+}
+
+export function translateGeometry(geometry, deltaLat, deltaLon) {
+  if (!geometry) return geometry;
+  const movePoint = ([lon, lat]) => [lon + deltaLon, lat + deltaLat];
+  const coordinates = geometry.type === "Polygon"
+    ? geometry.coordinates.map((ring) => ring.map(movePoint))
+    : geometry.coordinates.map((polygon) => polygon.map((ring) => ring.map(movePoint)));
+  return { ...geometry, coordinates };
+}
+
+export function insertVertex(geometry, index, point) {
+  if (!geometry || geometry.type !== "Polygon") return geometry;
+  const ring = geometry.coordinates[0].slice(0, -1);
+  ring.splice(index, 0, point);
+  ring.push([...ring[0]]);
+  return { ...geometry, coordinates: [ring, ...geometry.coordinates.slice(1)] };
+}
+
+export function removeVertex(geometry, index) {
+  if (!geometry || geometry.type !== "Polygon") return geometry;
+  const ring = geometry.coordinates[0].slice(0, -1);
+  if (ring.length <= 3) return null;
+  ring.splice(index, 1);
+  ring.push([...ring[0]]);
+  return { ...geometry, coordinates: [ring, ...geometry.coordinates.slice(1)] };
 }

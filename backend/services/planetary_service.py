@@ -94,7 +94,8 @@ class PlanetaryComputerProvider:
 
     def _asset_href(self, item, key: str) -> str:
         names = {"B02": ("blue", "B02"), "B03": ("green", "B03"), "B04": ("red", "B04"),
-                 "B05": ("rededge1", "B05"), "B08": ("nir", "B08"), "B8A": ("nir08", "B8A"), "SCL": ("scl", "SCL")}
+                 "B05": ("rededge1", "B05"), "B08": ("nir", "B08"), "B8A": ("nir08", "B8A"),
+                 "B12": ("swir22", "B12"), "SCL": ("scl", "SCL")}
         for candidate in names[key]:
             if candidate in item.assets:
                 return item.assets[candidate].href
@@ -252,6 +253,40 @@ class PlanetaryComputerProvider:
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
         return sorted(observations, key=lambda observation: observation["date"])
+
+    def _reference_shape_for(self, item, key: str, geometry: Any, resolution_m: int) -> tuple[int, int]:
+        href = self._asset_href(item, key)
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", AWS_NO_SIGN_REQUEST="YES",
+                          CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF",
+                          GDAL_HTTP_TIMEOUT=int(self.settings.analysis_asset_timeout_seconds),
+                          CPL_VSIL_CURL_TIMEOUT=str(int(self.settings.analysis_asset_timeout_seconds))):
+            with rasterio.open(href) as source:
+                bounds = transform_bounds("EPSG:4326", source.crs, *geometry.bounds, densify_pts=21)
+                resolution = 10 / 111_320 if source.crs.is_geographic else resolution_m
+                height = int((bounds[3] - bounds[1]) / resolution)
+                width = int((bounds[2] - bounds[0]) / resolution)
+                if width <= 0 or height <= 0:
+                    raise ValueError(f"out_shape inválido para {key}: {(height, width)}")
+                return height, width
+
+    def fire_pair(self, geometry: Any, pre_start: date, pre_end: date, post_start: date, post_end: date) -> dict[str, Any]:
+        def read_period(start: date, end: date) -> dict[str, Any]:
+            items = self._items(geometry, start, end, "sentinel-2-l2a")
+            if not items:
+                raise ValueError(f"No hay escenas Sentinel-2 válidas en {start.isoformat()}/{end.isoformat()}.")
+            item = sorted(items, key=lambda value: value.datetime or date.min)[-1]
+            reference_shape = self._reference_shape_for(item, "B12", geometry, 20)
+            params_hash = hashlib.sha256(repr(("fire", start.isoformat(), end.isoformat())).encode()).hexdigest()[:16]
+            tasks = {key: (lambda key=key: self._read_asset(item, key, geometry, 20, None, params_hash, reference_shape, True))
+                     for key in ("B08", "B12")}
+            data, diagnostics = execute_with_timeout(tasks, min(2, self.settings.analysis_download_workers), self.settings.analysis_download_timeout_seconds)
+            if diagnostics["expired"] or diagnostics["failed"] or set(data) != {"B08", "B12"}:
+                raise ValueError(f"No fue posible leer B08/B12 para la escena {item.id}.")
+            return {"scene_id": item.id, "date": item.datetime.date().isoformat() if item.datetime else item.properties.get("datetime", "")[:10],
+                    "cloud_cover": item.properties.get("eo:cloud_cover"), "nir": data["B08"][0], "swir2": data["B12"][0],
+                    "metadata": data["B12"][1]}
+
+        return {"pre": read_period(pre_start, pre_end), "post": read_period(post_start, post_end)}
 
     def radar_observations(self, geometry: Any, start: date, end: date) -> list[dict[str, Any]]:
         items = self._items(geometry, start, end, "sentinel-1-rtc")

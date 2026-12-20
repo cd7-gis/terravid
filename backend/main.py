@@ -5,12 +5,14 @@ import re
 import secrets
 import hashlib
 import logging
+import numpy as np
+import zipfile
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict
@@ -24,8 +26,16 @@ from services.planetary_service import PlanetaryComputerProvider
 from schemas.analysis import AnalysisRequest, AnalysisResponse
 from services.stac_service import StacService
 from services.storage_service import StorageService
+from services.parcel_service import ParcelService
 from services.export_service import ArtifactStore, ExportService, EXPORT_FORMATS
+from schemas.fire import FireAnalysisRequest
+from analysis.fires import calculate_fire_indices, summarize_fire_pair
+from rasterio.features import geometry_mask
+from rasterio.transform import Affine
+from rasterio.warp import transform_geom
+from shapely.geometry import mapping
 from services.weather_service import WeatherService
+from services.geodata_service import GeoDataError, GeoDataService
 from analysis.priority import calculate_priority
 from analysis.validator import validate_explanation
 from schemas.explanation import ExplicacionAlerta
@@ -45,7 +55,7 @@ app.add_middleware(
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "X-Filename"],
 )
 logger = logging.getLogger(__name__)
 ANALYSIS_SCHEMA_VERSION = "1"
@@ -95,11 +105,13 @@ def record_check(name: str, status: str, detail: str) -> dict[str, str | None]:
     return entry
 
 
-def persist_analysis_result(parcela_id: str, result: dict[str, Any]) -> str:
+def persist_analysis_result(parcela_id: str, result: dict[str, Any], parcel_version_id: str | None = None,
+                           geometry_hash: str | None = None) -> str:
     analysis_id = secrets.token_urlsafe(32)
     created_at = datetime.now(timezone.utc)
     expires_at = created_at + timedelta(seconds=settings.analysis_result_ttl_seconds)
-    storage.put_analysis_result(analysis_id, parcela_id, result, created_at, expires_at, ANALYSIS_SCHEMA_VERSION)
+    storage.put_analysis_result(analysis_id, parcela_id, result, created_at, expires_at, ANALYSIS_SCHEMA_VERSION,
+                                parcel_version_id, geometry_hash)
     return analysis_id
 
 
@@ -149,9 +161,18 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
     logger.info("ANALIZAR %s: max_items=%s workers=%s overview=%s cloud_filter=%s",
                 request.parcela_id, settings.analysis_max_items, settings.analysis_download_workers,
                 settings.analysis_use_overview, settings.analysis_cloud_cover_max)
+    parcel_service = ParcelService(storage)
     try:
-        parcel = validate_parcel(request.geometria)
-    except ValueError as error:
+        if request.parcel_version_id:
+            version = storage.get_parcel_version_by_id(request.parcel_version_id)
+            if version is None or version["parcel_id"] != request.parcela_id:
+                raise ValueError("La versión geométrica no existe o no pertenece a la parcela indicada.")
+            geometry = json.loads(version["geometry_json"])
+        else:
+            geometry = request.geometria
+            version = parcel_service.ensure_current(request.parcela_id, geometry, request.parcela_id)
+        parcel = validate_parcel(geometry)
+    except (ValueError, json.JSONDecodeError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     resolution_info = resolution_metadata(parcel.area_hectares)
     params = {
@@ -177,7 +198,7 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
         result = json.loads(cached)
         result["parametros_analisis"] = {**result["parametros_analisis"], "cache": "hit"}
         try:
-            analysis_id = persist_analysis_result(request.parcela_id, result)
+            analysis_id = persist_analysis_result(request.parcela_id, result, version["version_id"], version["geometry_hash"])
         except Exception as error:
             logger.exception("No se pudo persistir el análisis recuperado de caché: %s", type(error).__name__)
             raise HTTPException(status_code=503, detail="No fue posible guardar el resultado del análisis.") from error
@@ -192,7 +213,7 @@ def analyze(request: AnalysisRequest) -> dict[str, Any]:
     result["parametros_analisis"]["cache"] = "miss"
     storage.put_cached_analysis(cache_key, json.dumps(result, ensure_ascii=False))
     try:
-        analysis_id = persist_analysis_result(request.parcela_id, result)
+        analysis_id = persist_analysis_result(request.parcela_id, result, version["version_id"], version["geometry_hash"])
     except Exception as error:
         logger.exception("No se pudo persistir el análisis: %s", type(error).__name__)
         raise HTTPException(status_code=503, detail="No fue posible guardar el resultado del análisis.") from error
@@ -212,6 +233,94 @@ class ExportRequest(BaseModel):
     analysis_id: str
     format: str
     indicator: str | None = "NDVI"
+
+
+class ParcelCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    parcel_id: str | None = None
+    name: str = "Parcela"
+    geometry: dict[str, Any]
+
+
+class ParcelVersionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    geometry: dict[str, Any]
+    name: str | None = None
+    expected_geometry_hash: str | None = None
+
+
+def _parcel_or_404(parcel_id: str) -> dict:
+    parcel = storage.get_parcel(parcel_id)
+    if parcel is None:
+        raise HTTPException(status_code=404, detail="La parcela solicitada no existe.")
+    return parcel
+
+
+def _version_or_404(parcel_id: str, version_id: str) -> dict:
+    version = storage.get_parcel_version_by_id(version_id)
+    if version is None or version["parcel_id"] != parcel_id:
+        raise HTTPException(status_code=404, detail="La versión geométrica solicitada no existe.")
+    return version
+
+
+@app.post("/parcelas")
+def create_parcel(request: ParcelCreateRequest) -> dict[str, Any]:
+    service = ParcelService(storage)
+    parcel_id = request.parcel_id or service.create_id()
+    try:
+        version = service.save_version(parcel_id, request.geometry, request.name)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    parcel = _parcel_or_404(parcel_id)
+    return service.response(parcel, version)
+
+
+@app.get("/parcelas")
+def list_parcels() -> list[dict]:
+    return storage.list_parcels()
+
+
+@app.get("/parcelas/{parcel_id}")
+def get_parcel(parcel_id: str) -> dict[str, Any]:
+    parcel = _parcel_or_404(parcel_id)
+    version = storage.get_parcel_version(parcel_id, parcel["current_version_number"])
+    return ParcelService(storage).response(parcel, version)
+
+
+@app.get("/parcelas/{parcel_id}/versiones")
+def list_parcel_versions(parcel_id: str) -> list[dict]:
+    _parcel_or_404(parcel_id)
+    return storage.list_parcel_versions(parcel_id)
+
+
+@app.get("/parcelas/{parcel_id}/versiones/{version_id}")
+def get_parcel_version(parcel_id: str, version_id: str) -> dict[str, Any]:
+    version = _version_or_404(parcel_id, version_id)
+    return version
+
+
+@app.post("/parcelas/{parcel_id}/versiones")
+def create_parcel_version(parcel_id: str, request: ParcelVersionRequest) -> dict[str, Any]:
+    parcel = _parcel_or_404(parcel_id)
+    try:
+        version = ParcelService(storage).save_version(parcel_id, request.geometry, request.name or parcel["name"], request.expected_geometry_hash)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return version
+
+
+@app.get("/parcelas/{parcel_id}/geojson")
+def download_parcel_geojson(parcel_id: str, version_id: str | None = None):
+    parcel = _parcel_or_404(parcel_id)
+    version = storage.get_parcel_version_by_id(version_id) if version_id else storage.get_parcel_version(parcel_id, parcel["current_version_number"])
+    if version is None or version["parcel_id"] != parcel_id:
+        raise HTTPException(status_code=404, detail="La versión geométrica solicitada no existe.")
+    payload = json.dumps(ParcelService(storage).as_geojson(version), ensure_ascii=False, indent=2).encode("utf-8")
+    from fastapi.responses import Response
+    return Response(content=payload, media_type="application/geo+json",
+                    headers={"Content-Disposition": f'attachment; filename="{parcel_id}-v{version["version_number"]}.geojson"'})
 
 
 SYSTEM_EXPLANATION_PROMPT = ("Eres un asistente agronómico para pequeños productores. Explica los resultados del análisis "
@@ -388,6 +497,68 @@ def download_export(export_id: str):
     if not path.is_file():
         raise HTTPException(status_code=404, detail="El archivo de exportación ya no existe.")
     return FileResponse(path, media_type=record["mime_type"], filename=record["filename"])
+
+
+@app.post("/incendios/analizar")
+def analyze_fire(request: FireAnalysisRequest) -> dict[str, Any]:
+    parcel_service = ParcelService(storage)
+    try:
+        version = storage.get_parcel_version_by_id(request.parcel_version_id) if request.parcel_version_id else None
+        if version is None:
+            version = parcel_service.ensure_current(request.parcela_id, request.geometria, request.parcela_id)
+        geometry = json.loads(version["geometry_json"])
+        if version and version["parcel_id"] != request.parcela_id:
+            raise ValueError("La versión geométrica no pertenece a la parcela indicada.")
+        parcel = validate_parcel(geometry)
+        pair = planetary.fire_pair(parcel.geometry, request.fecha_pre_inicio, request.fecha_pre_fin,
+                                   request.fecha_post_inicio, request.fecha_post_fin)
+        pre = pair["pre"]; post = pair["post"]
+        indices = calculate_fire_indices(pre["nir"] / 10_000, pre["swir2"] / 10_000,
+                                         post["nir"] / 10_000, post["swir2"] / 10_000)
+        metadata = post["metadata"]
+        geom_native = transform_geom("EPSG:4326", metadata["crs"], mapping(parcel.geometry))
+        inside = geometry_mask([geom_native], out_shape=indices["dnbr"].shape,
+                               transform=Affine(*metadata["transform"]), invert=True, all_touched=False)
+        summary = summarize_fire_pair(indices, inside, {"crs": metadata["crs"], "resolution_m": metadata["transform"][0],
+                                                        "source": "AWS Earth Search STAC / Sentinel-2 L2A"})
+        result = {"parcela_id": request.parcela_id, "fecha_pre": pre["date"], "fecha_post": post["date"],
+                  "escena_pre": pre["scene_id"], "escena_post": post["scene_id"],
+                  "cloud_cover_pre": pre["cloud_cover"], "cloud_cover_post": post["cloud_cover"],
+                  "indices": summary["indices"], "pixels_inside": summary["pixels_inside"],
+                  "pixels_valid": summary["pixels_valid"], "coverage_valid_percent": summary["coverage_valid_percent"],
+                  "metadata": summary["metadata"], "sources": ["AWS Earth Search STAC", "Sentinel-2 L2A"],
+                  "parameters": {"nbr": "(NIR-SWIR2)/(NIR+SWIR2)", "dnbr": "NBR_pre-NBR_post",
+                                 "rdnbr": "dNBR/sqrt(abs(NBR_pre/1000))", "rbr": "dNBR/(NBR_pre+1.001)",
+                                 "reflectance_scale": 10000}, "limitations": [summary["limitation"]]}
+        fire_id = secrets.token_urlsafe(32)
+        storage.put_fire_analysis(fire_id, request.parcela_id, version["version_id"] if version else None, result, datetime.now(timezone.utc))
+        return {"fire_analysis_id": fire_id, **result}
+    except (ValueError, KeyError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except Exception as error:
+        logger.exception("El análisis de incendio falló: %s", type(error).__name__)
+        raise HTTPException(status_code=503, detail="No fue posible obtener el par Sentinel-2 pre/post.") from error
+
+
+@app.get("/incendios/{fire_analysis_id}")
+def get_fire_analysis(fire_analysis_id: str) -> dict[str, Any]:
+    result = storage.get_fire_analysis(fire_analysis_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="El análisis de incendio solicitado no existe.")
+    return result
+
+
+@app.post("/geodatos")
+async def upload_geodata(request: Request, x_filename: str | None = Header(default=None)) -> dict[str, Any]:
+    if not x_filename:
+        raise HTTPException(status_code=422, detail="Debes enviar el nombre del archivo en X-Filename.")
+    try:
+        content = await request.body()
+        return GeoDataService(settings).ingest(x_filename, content)
+    except GeoDataError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except (OSError, ValueError, zipfile.BadZipFile) as error:
+        raise HTTPException(status_code=422, detail="No fue posible reconocer el archivo geoespacial.") from error
 
 
 @app.post("/admin/check/{dependency}")

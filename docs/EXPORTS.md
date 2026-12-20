@@ -7,9 +7,11 @@ Cada exportación se vincula a un `analysis_id` persistido por el backend. El fr
 ## Formatos
 
 - `csv`: tabla UTF-8 de indicadores y metadatos disponibles.
-- `pdf`: informe técnico determinista con análisis, indicadores y limitaciones.
+- `pdf`: informe técnico determinista con análisis, indicadores, limitaciones y el mapa NDVI del artefacto cuando está disponible.
 - `geotiff`: ráster derivado real, con CRS, transformación, NoData y metadatos de observación.
 - `png`: representación visual RGB del ráster disponible. Es una visualización, no reemplaza el GeoTIFF.
+
+PNG es una representación temática del indicador derivado; no es la escena satelital original. GeoTIFF conserva los valores numéricos y su referencia espacial para software SIG. TerraVida no anuncia la descarga de escenas originales porque este flujo no las expone.
 
 GeoTIFF y PNG solo se ofrecen cuando el análisis conserva el artefacto raster de los índices. Los análisis antiguos o resultados recuperados sin artefacto pueden ofrecer únicamente CSV y PDF.
 
@@ -37,6 +39,7 @@ Los metadatos se guardan en SQLite y los archivos en `EXPORT_DIR` (por defecto `
 ## Limitaciones
 
 - El PNG no es un producto georreferenciado y no sustituye al GeoTIFF.
-- El PDF es un informe técnico compacto y no contiene una captura del mapa web.
+- El estiramiento de color del PNG no altera los valores almacenados en el artefacto ni los valores del CSV/GeoTIFF.
+- El PDF contiene el mapa NDVI derivado cuando el artefacto está disponible; no es una captura del mapa web.
 - La generación es síncrona porque los productos actuales son pequeños; una cola sería necesaria para archivos grandes o lotes.
 - SQLite y el almacenamiento local son adecuados para una instancia de MVP, no para múltiples instancias sin almacenamiento compartido.

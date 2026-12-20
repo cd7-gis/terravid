@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     analysis_result_ttl_seconds: int = Field(default=86_400, gt=0, le=2_592_000)
     export_dir: str = "./exports"
     export_ttl_seconds: int = Field(default=86_400, gt=0, le=2_592_000)
+    geodata_dir: str = "./geodata"
+    geodata_max_upload_bytes: int = Field(default=50_000_000, gt=0, le=500_000_000)
+    geodata_max_extracted_bytes: int = Field(default=200_000_000, gt=0, le=2_000_000_000)
+    geodata_max_files: int = Field(default=100, gt=0, le=10_000)
     mistral_api_key: str | None = None
     mistral_api_url: str = "https://api.mistral.ai/v1/chat/completions"
     mistral_model: str = "ministral-8b-2512"

@@ -8,6 +8,7 @@ class AnalysisRequest(BaseModel):
     parcela_id: str = Field(min_length=1, max_length=120)
     geometria: dict[str, Any]
     cultivo: str | None = Field(default=None, max_length=120)
+    parcel_version_id: str | None = Field(default=None, min_length=16, max_length=128)
     fecha_inicio: date | None = None
     fecha_fin: date | None = None
 

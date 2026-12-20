@@ -29,8 +29,34 @@ async function post(path, body) {
 
 export const analyzePlot = (payload) => post("/analizar", payload);
 export const explainAnalysis = (payload) => post("/explicar", payload);
+export const createParcel = (payload) => post("/parcelas", payload);
+export const getParcel = (parcelId) => get(`/parcelas/${encodeURIComponent(parcelId)}`);
+export const createParcelVersion = (parcelId, payload) => post(`/parcelas/${encodeURIComponent(parcelId)}/versiones`, payload);
+export const downloadParcelGeoJSON = async (parcelId, versionId) => {
+  const suffix = versionId ? `?version_id=${encodeURIComponent(versionId)}` : "";
+  let response;
+  try { response = await fetch(`${API_URL}/parcelas/${encodeURIComponent(parcelId)}/geojson${suffix}`); }
+  catch (error) { throw new ApiError(error?.message || "No se pudo descargar la parcela", { kind: "network_or_cors" }); }
+  if (!response.ok) {
+    let detail = `HTTP_${response.status}`;
+    try { detail = (await response.json())?.detail || detail; } catch { /* no JSON */ }
+    throw new ApiError(detail, { kind: response.status >= 500 ? "server" : "http", status: response.status, detail });
+  }
+  return { blob: await response.blob(), filename: response.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/i)?.[1] || `${parcelId}.geojson` };
+};
 export const getExportOptions = (analysisId) => get(`/analisis/${encodeURIComponent(analysisId)}/exportaciones`);
 export const createExport = (payload) => post("/exportaciones", payload);
+export const analyzeFire = (payload) => post("/incendios/analizar", payload);
+export async function uploadGeoData(file) {
+  let response;
+  try {
+    response = await fetch(`${API_URL}/geodatos`, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", "X-Filename": file.name }, body: file });
+  } catch (error) { throw new ApiError(error?.message || "No se pudo cargar el archivo", { kind: "network_or_cors" }); }
+  let data = null;
+  try { data = await response.json(); } catch { /* no JSON */ }
+  if (!response.ok) throw new ApiError(data?.detail || `HTTP_${response.status}`, { kind: response.status >= 500 ? "server" : "validation", status: response.status, detail: data?.detail });
+  return data;
+}
 
 async function get(path) {
   let response;

@@ -47,6 +47,14 @@ La interfaz incluye un catálogo breve y bilingüe de acciones sobre suelo vivo,
 
 Las rutas disponibles son: **revisar mi parcela**, **prepararme para lluvias**, **mejorar el suelo y conservar el agua** y **planificar una siembra**. La planificación no recomienda automáticamente un cultivo: ayuda a reunir ubicación, clima, agua, suelo, pendiente, temporada, mercado y asistencia técnica.
 
+### Cambios asociados a incendios
+
+Disponible con limitaciones: el módulo compara dos periodos Sentinel-2 L2A mediante B08 y B12 y calcula NBR pre/post, dNBR, RdNBR y RBR. Persiste el resultado y la versión geométrica, pero no es una alerta en tiempo real ni confirma incendios. No hay conexión activa a Landsat ni a focos de calor externos y no se aplican umbrales universales de severidad. Consulta [Análisis de incendios](docs/FIRES.md).
+
+### Datos geoespaciales y archivos
+
+Disponible con limitaciones: **Datos geoespaciales** permite cargar archivos y consultar inventario. Se verifican GeoJSON y GeoTIFF/TIFF; PNG/JPEG se identifican como imágenes sin georreferenciación; ZIP se inspecciona con límites contra ZIP Slip y bombas de descompresión. Las transformaciones, conversiones vectoriales y capas de usuario todavía no están disponibles porque no existen las bibliotecas opcionales necesarias. Consulta [Datos geoespaciales](docs/GEODATA.md).
+
 ## Limitaciones y uso responsable
 
 - La disponibilidad, nubosidad y calidad de las escenas pueden limitar el resultado.
@@ -117,7 +125,153 @@ La auditoría SQLite vincula cada explicación con su `analysis_id`. Un análisi
 
 ## Exportar resultados
 
-Los análisis con artefactos raster disponibles pueden exportarse como PNG o GeoTIFF; todos los resultados persistidos pueden generar CSV y PDF. Las exportaciones se solicitan mediante `analysis_id` y se descargan desde el backend. Consulta la [documentación de exportaciones](docs/EXPORTS.md) para los endpoints y limitaciones.
+Los análisis con artefactos raster disponibles pueden exportarse como PNG o GeoTIFF; todos los resultados persistidos pueden generar CSV y PDF. El PNG es un mapa temático del ráster real, con rampa de color, NoData, fecha, CRS, fuente y contorno de la parcela cuando existe una versión geométrica persistida. El PDF incorpora el mapa NDVI disponible. Consulta la [documentación de exportaciones](docs/EXPORTS.md) y la [metodología científica](docs/SCIENTIFIC_METHODOLOGY.md).
+
+La aplicación incluye la página bilingüe **Índices y metodología**, donde se explican las fórmulas implementadas, bandas, resolución, VCI y limitaciones. SAVI no está implementado y no se presenta como resultado.
+
+Las parcelas se guardan independientemente de los análisis y cada edición confirmada crea una versión geométrica inmutable. El análisis conserva la versión utilizada y el GeoJSON persistido puede descargarse sin ejecutar un análisis. Consulta [Parcelas y versiones](docs/PARCELS.md).
+
+## Metodología científica
+
+### Qué observa TerraVida
+
+La teledetección registra la respuesta de una superficie en bandas espectrales. Un índice combina reflectancias para describir una relación espectral concreta; no identifica por sí solo una enfermedad, una causa ni la salud universal de un cultivo. TerraVida usa Sentinel-2 L2A y documenta la fecha, fuente, calidad y resolución efectiva de cada análisis.
+
+### Índices implementados
+
+Las funciones reales están en `backend/analysis/indices.py`, en `calculate_indices`; el VCI está en `backend/analysis/anomalies.py`, en `vci_per_pixel`.
+
+| Índice | Fórmula efectiva | Bandas y resolución nativa | Dominio e interpretación prudente |
+| --- | --- | --- | --- |
+| NDVI — Normalized Difference Vegetation Index | `(B08 - B04) / (B08 + B04)` | B08 NIR y B04 rojo, 10 m | Con reflectancias no negativas y denominador positivo, rango matemático `[-1, 1]`. Valores negativos indican mayor respuesta relativa del rojo; cercanos a cero indican respuestas parecidas, no ausencia absoluta de vegetación. |
+| GNDVI — Green Normalized Difference Vegetation Index | `(B08 - B03) / (B08 + B03)` | B08 NIR y B03 verde, 10 m | Bajo los mismos supuestos, `[-1, 1]`. Describe contraste NIR-verde y depende de cobertura, suelo, fecha y calidad. |
+| NDRE — Normalized Difference Red Edge Index | `(B8A - B05) / (B8A + B05)` | B8A NIR estrecho y B05 borde rojo, 20 m | Bajo reflectancias no negativas y denominador positivo, `[-1, 1]`. No equivale a un diagnóstico de nitrógeno, enfermedad o riego. |
+| EVI — Enhanced Vegetation Index | `2.5 * (B08 - B04) / (B08 + 6*B04 - 7.5*B02 + 1)` | B08 NIR, B04 rojo y B02 azul, 10 m | No se afirma un límite universal `[-1, 1]`: el denominador puede acercarse a cero y la formulación puede producir valores negativos o superiores a 1. Esos casos requieren revisar reflectancia, máscara y denominador. |
+| VCI — Vegetation Condition Index | `100 * (NDVI - mínimo histórico) / (máximo histórico - mínimo histórico)` | NDVI actual e histórico comparable | Requiere al menos 12 observaciones históricas válidas por píxel. Si el rango histórico es cero o falta historia, queda como NoData/null; fuera del intervalo histórico puede salir de `0–100`. |
+
+SAVI no está implementado y no se anuncia como capacidad. No se aplican umbrales arbitrarios de “cultivo bueno” o “cultivo malo”.
+
+### Tratamiento radiométrico, calidad y resolución
+
+Los valores de las bandas se convierten a reflectancia dividiendo entre `10 000`; no se aplica un offset adicional en el código. Las clases SCL excluidas son `0, 1, 3, 8, 9, 10 y 11`; las clases 4, 5, 6 y 7 no se excluyen automáticamente. Divisiones por cero, valores no finitos y píxeles inválidos se convierten en NoData. Las bandas nativas de 10 m y 20 m se alinean en la cuadrícula de procesamiento, con vecino más cercano para SCL y remuestreo continuo para reflectancia cuando corresponde. Remuestrear a 10 m no crea detalle espacial nuevo. La resolución efectiva se registra en el resultado.
+
+La rampa PNG usa `[-1, 1]` como intervalo visual para los mapas de índices normalizados; esta normalización visual no modifica los valores originales y no se aplica como rango científico universal al EVI o VCI. El PNG es una imagen temática; el GeoTIFF conserva los valores numéricos y la referencia espacial.
+
+### Referencias científicas
+
+- Rouse et al. (1974), *Monitoring the vernal advancement and retrogradation of natural vegetation*, NASA CR-144661: https://ntrs.nasa.gov/citations/19750020419.
+- Tucker (1979), *Red and photographic infrared linear combinations for monitoring vegetation*, Remote Sensing of Environment 8(2), DOI [10.1016/0034-4257(79)90013-0](https://doi.org/10.1016/0034-4257(79)90013-0).
+- Huete (1988), *A Soil-Adjusted Vegetation Index*, Remote Sensing of Environment, DOI [10.1016/0034-4257(88)90106-X](https://doi.org/10.1016/0034-4257(88)90106-X).
+- Huete et al. (2002), *Overview of the radiometric and biophysical performance of the MODIS vegetation indices*, Remote Sensing of Environment, DOI [10.1016/S0034-4257(02)00096-2](https://doi.org/10.1016/S0034-4257(02)00096-2).
+- [Misión Copernicus Sentinel-2](https://dataspace.copernicus.eu/data-collections/copernicus-sentinel-missions/sentinel-2).
+
+La ficha interactiva bilingüe está disponible en **Índices y metodología**. La especificación ampliada está en [SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md).
+
+## Scientific methodology — English
+
+### What TerraVida observes
+
+Remote sensing records how a surface responds in spectral bands. An index combines reflectance to describe a specific spectral relationship; it cannot by itself identify disease, cause or universal crop health. TerraVida uses Sentinel-2 L2A and records the date, source, quality and effective resolution of each analysis.
+
+### Implemented indices
+
+The actual functions are in `backend/analysis/indices.py`, `calculate_indices`; VCI is in `backend/analysis/anomalies.py`, `vci_per_pixel`.
+
+| Index | Effective formula | Bands and native resolution | Domain and cautious interpretation |
+| --- | --- | --- | --- |
+| NDVI — Normalized Difference Vegetation Index | `(B08 - B04) / (B08 + B04)` | B08 NIR and B04 red, 10 m | With non-negative reflectance and a positive denominator, mathematical range `[-1, 1]`. Negative values mean relatively stronger red response; values near zero mean similar responses, not absolute absence of vegetation. |
+| GNDVI — Green Normalized Difference Vegetation Index | `(B08 - B03) / (B08 + B03)` | B08 NIR and B03 green, 10 m | Under the same assumptions, `[-1, 1]`. It describes NIR-green contrast and depends on cover, soil, date and quality. |
+| NDRE — Normalized Difference Red Edge Index | `(B8A - B05) / (B8A + B05)` | B8A narrow NIR and B05 red edge, 20 m | With non-negative reflectance and a positive denominator, `[-1, 1]`. It is not a nitrogen, disease or irrigation diagnosis. |
+| EVI — Enhanced Vegetation Index | `2.5 * (B08 - B04) / (B08 + 6*B04 - 7.5*B02 + 1)` | B08 NIR, B04 red and B02 blue, 10 m | No universal `[-1, 1]` limit is asserted: the denominator can approach zero and the formulation can produce negative or above-1 values. These cases require review of reflectance, masking and denominator. |
+| VCI — Vegetation Condition Index | `100 * (NDVI - historical minimum) / (historical maximum - historical minimum)` | Current NDVI and comparable history | Requires at least 12 valid historical observations per pixel. With zero historical range or insufficient history it becomes NoData/null; outside the historical interval it may leave `0–100`. |
+
+SAVI is not implemented and is not advertised as a capability. No arbitrary “poor/good crop” thresholds are applied.
+
+### Radiometric treatment, quality and resolution
+
+Band values are converted to reflectance by dividing by `10,000`; the code applies no additional offset. Excluded SCL classes are `0, 1, 3, 8, 9, 10 and 11`; classes 4, 5, 6 and 7 are not automatically excluded. Zero denominators, non-finite values and invalid pixels become NoData. Native 10 m and 20 m bands are aligned to the processing grid, using nearest neighbour for SCL and continuous resampling for reflectance when needed. Resampling to 10 m does not create new spatial detail. Effective resolution is recorded in the result.
+
+PNG uses `[-1, 1]` as a visual interval for normalized-index maps; this visual stretch does not modify original values and is not a universal scientific range for EVI or VCI. PNG is a thematic image; GeoTIFF preserves numeric values and spatial reference.
+
+### Scientific references
+
+The references above are the same sources used by the Spanish documentation: Rouse et al. (1974), Tucker (1979), Huete (1988), Huete et al. (2002), and the Copernicus Sentinel-2 mission. DOI and institutional links are listed in the Spanish section and in [SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md).
+
+## Capturas de pantalla / Screenshots
+
+Las rutas quedan reservadas para futuras capturas verificadas. No se incluyen imágenes simuladas.
+
+The paths are reserved for future verified screenshots. No simulated images are included.
+
+- `docs/images/platform/`
+- `docs/images/map/`
+- `docs/images/plots/`
+- `docs/images/editor/`
+- `docs/images/results/`
+- `docs/images/methodology/`
+- `docs/images/exports/`
+- `docs/images/pdf/`
+
+## English overview and operation
+
+TerraVida brings satellite observations and climate context closer to smallholder farmers. It helps users understand observed changes in a plot and prepare a field inspection. It does not replace local knowledge, technical assistance or an agronomic diagnosis.
+
+### Fire-related change analysis
+
+Available with limitations: the module compares two Sentinel-2 L2A periods using B08 and B12 and calculates pre/post NBR, dNBR, RdNBR and RBR. The result and plot geometry version are persisted, but this is not a real-time alert and does not confirm fires. Landsat and external thermal-hotspot feeds are not connected, and no universal severity thresholds are applied. See [fire analysis](docs/FIRES.md).
+
+### Geospatial data and files
+
+Available with limitations: **Geospatial data** uploads files and returns an inventory. GeoJSON and GeoTIFF/TIFF are inspected; PNG/JPEG are identified as unreferenced visual images; ZIP files are safely inspected with traversal and decompression-bomb limits. Transformations, vector conversions and user map layers are not available yet because the optional libraries are not installed. See [geospatial data](docs/GEODATA.md).
+
+### Problem and solution
+
+Vegetation indices, cloud cover and rainfall are difficult to interpret without geospatial tools. TerraVida combines a user-delimited plot, Sentinel-2 observations, NASA POWER context and deterministic quality controls. Module 3 assigns an inspection priority and creates a structured explanation with a deterministic fallback.
+
+### Features
+
+- Plot location by coordinates, GeoJSON or map drawing.
+- Persisted plots and immutable geometry versions.
+- Analysis traceability through `analysis_id` and `parcel_version_id`.
+- NDVI, GNDVI, NDRE and EVI derived from Sentinel-2 L2A.
+- VCI only when comparable history is sufficient.
+- Bilingual interface, accessibility controls, AgroTIPs and technical evidence.
+- CSV, PNG thematic maps, GeoTIFF numeric rasters and PDF technical reports.
+
+### Architecture and configuration
+
+The frontend uses React, Vite, React Leaflet and Leaflet. The backend uses FastAPI, SQLite, NumPy, Rasterio, Shapely and PyProj. Earth Search provides the STAC catalogue and NASA POWER provides meteorological context. The main environment variables are documented in `backend/.env.example`; secrets remain local and must not be committed.
+
+### Installation
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+uvicorn main:app --reload
+```
+
+The main endpoints are `POST /analizar`, `POST /explicar`, `POST /exportaciones`, `GET /exportaciones/{export_id}/descargar` and the plot persistence endpoints under `/parcelas`. External checks and integration tests are explicit; they are not run by the frontend build.
+
+### Exports and responsible use
+
+CSV contains indicator statistics and metadata. PNG is a thematic visual representation with a colour ramp, NoData, analysis metadata and a plot outline when available. GeoTIFF contains numeric raster values, CRS and transform for GIS software. PDF is a technical report with the same analysis metadata and the available NDVI map. None of these products is an original satellite scene or an agronomic diagnosis.
+
+### Limitations
+
+Clouds, scene availability, spatial resolution, seasonal context and insufficient historical observations can limit results. A detected change does not prove its cause. NASA POWER is contextual meteorological data, not an exact plot measurement or local forecast. TerraVida requires field verification and does not prescribe treatments, doses or irrigation quantities.
+
+### Data sources, contributing and licence
+
+The principal sources are Copernicus Sentinel-2, Earth Search STAC and NASA POWER; institutional and scientific references are listed above and in `docs/SCIENTIFIC_METHODOLOGY.md`. Contributions should preserve scientific traceability, bilingual documentation, tests and the prohibition on committing secrets. No licence text was present in the existing repository; a project licence should be added by the repository owner before public distribution.
 
 ## ForgeHacks December 2026 — Development Contribution
 

@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import struct
+import zlib
 
 import numpy as np
 import rasterio
@@ -51,6 +53,41 @@ def test_all_export_formats_are_real_files(tmp_path):
                 assert dataset.dtypes[0] == "float32"
 
 
+def test_png_is_a_cartographic_binary_with_legend_metadata(tmp_path):
+    storage, settings = setup(tmp_path)
+    service = ExportService(settings, storage)
+    stored = storage.get_analysis_result("a" * 32)[1]
+    record = service.create("a" * 32, stored, "png", "NDVI")
+    data = service.file_path(record).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = struct.unpack(">II", data[16:24])
+    assert (width, height) == (4, 27)
+    offset = 8
+    idat = b""
+    while offset < len(data):
+        length = struct.unpack(">I", data[offset:offset + 4])[0]
+        kind = data[offset + 4:offset + 8]
+        payload = data[offset + 8:offset + 8 + length]
+        if kind == b"IDAT":
+            idat += payload
+        offset += 12 + length
+    assert len(zlib.decompress(idat)) == height * (1 + width * 3)
+    assert b"TerraVida NDVI" in data
+    assert b"ObservationDate\x002026-12-18" in data
+    assert b"Note\x00Mapa tem\xe1tico de indicador satelital" in data
+
+
+def test_pdf_embeds_ndvi_map_when_artifact_exists(tmp_path):
+    storage, settings = setup(tmp_path)
+    service = ExportService(settings, storage)
+    stored = storage.get_analysis_result("a" * 32)[1]
+    record = service.create("a" * 32, stored, "pdf", None)
+    data = service.file_path(record).read_bytes()
+    assert data.startswith(b"%PDF-1.4")
+    assert b"/Subtype /Image" in data
+    assert b"/Filter /FlateDecode" in data
+
+
 def test_export_api_uses_analysis_id_and_downloads_csv(monkeypatch, tmp_path):
     import main
 
@@ -65,6 +102,24 @@ def test_export_api_uses_analysis_id_and_downloads_csv(monkeypatch, tmp_path):
     assert download.status_code == 200
     assert "text/csv" in download.headers["content-type"]
     assert "analysis_id" in download.text
+
+
+def test_export_api_generates_and_downloads_png(monkeypatch, tmp_path):
+    import main
+
+    storage, settings = setup(tmp_path)
+    monkeypatch.setattr(main, "storage", storage)
+    monkeypatch.setattr(main, "settings", settings)
+    client = TestClient(main.app)
+    response = client.post("/exportaciones", json={"analysis_id": "a" * 32, "format": "png", "indicator": "NDVI"})
+    assert response.status_code == 200
+    record = response.json()
+    assert record["status"] == "completed"
+    download = client.get(f"/exportaciones/{record['export_id']}/descargar")
+    assert download.status_code == 200
+    assert download.headers["content-type"].startswith("image/png")
+    assert ".png" in download.headers["content-disposition"]
+    assert download.content.startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_export_rejects_unknown_analysis_and_format(tmp_path, monkeypatch):

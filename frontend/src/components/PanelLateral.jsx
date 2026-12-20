@@ -35,7 +35,7 @@ export default function PanelLateral({ analysis, explanation, error, language, t
       <ExportPanel analysisId={analysis.analysis_id} language={language} t={t} />
       </section>
       <div className="result-detail-grid"><div className="result-primary">
-        <TechnicalInterpretation analysis={analysis} language={language} t={t} />
+        <TechnicalInterpretation analysis={analysis} language={language} t={t} onNavigate={onNavigate} />
         <ProfessionalOrientation analysis={analysis} language={language} t={t} />
       </div><div className="result-secondary">
       <p className="scientific-note">{t("scientificNote")}</p>

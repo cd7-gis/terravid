@@ -31,7 +31,7 @@ export default function AsistenteAnalisis({ analysis, language }) {
     const value = (suggested ?? question).trim();
     if (!value) return;
     setQuestion(value); setBusy(true); setError(""); setAnswer(null); setShowFacts(false);
-    try { setAnswer(await askAnalysis(analysis.analysis_id, { pregunta: value, idioma: language === "en" ? "en" : "es-CO" })); }
+    try { setAnswer(await askAnalysis(analysis.analysis_id, { pregunta: value, idioma: language === "en" ? "en" : "es-CO", ...(analysis.fire_analysis_id ? { fire_analysis_id: analysis.fire_analysis_id } : {}) })); }
     catch (requestError) { setError(requestError?.detail || requestError?.message || text.unavailable); }
     finally { setBusy(false); }
   };

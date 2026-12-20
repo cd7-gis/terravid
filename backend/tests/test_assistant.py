@@ -125,3 +125,23 @@ def test_assistant_receives_parcel_dem_facts(monkeypatch, tmp_path):
     body = TestClient(main.app).post("/analisis/" + "c" * 32 + "/preguntar", json={"pregunta": "¿Qué características topográficas tiene mi parcela?"}).json()
     assert body["datos_utilizados"]["facts"]["T1_elevation_mean_m"] == 1315.3
     assert body["datos_utilizados"]["facts"]["T1_slope_mean_deg"] == 10.9
+
+
+def test_assistant_receives_verified_fire_context_for_same_parcel(monkeypatch, tmp_path):
+    import main
+    storage = StorageService(Path(tmp_path) / "fire-assistant.sqlite3")
+    created = datetime.now(timezone.utc)
+    analysis_id = "e" * 32
+    fire_id = "fire-context-123456"
+    storage.put_analysis_result(analysis_id, "fire-plot", sample_result() | {"parcela_id": "fire-plot"}, created, created + timedelta(hours=1), parcel_version_id="v" * 24, geometry_hash="f" * 64)
+    storage.put_fire_analysis(fire_id, "fire-plot", "v" * 24, {
+        "fecha_pre": "2026-01-10", "fecha_post": "2026-06-10", "coverage_valid_percent": 96.0,
+        "pixels_inside": 100, "pixels_valid": 96, "indices": {"dnbr": {"mean": 0.42}},
+        "limitations": ["El cambio espectral requiere verificación independiente."], "sources": ["AWS Earth Search STAC"],
+    }, created)
+    response = AssistantResponse(respuesta="La comparación muestra un cambio espectral entre las dos fechas.", evidencias_utilizadas=["F1", "F2", "F3", "F10"], que_observar_en_campo=["Aléjate del humo y sigue a las autoridades."], limitaciones=[], que_no_puede_concluir=["No confirma por sí sola un incendio."])
+    monkeypatch.setattr(main, "storage", storage)
+    monkeypatch.setattr(main, "gemini", FakeGemini(response=response))
+    body = TestClient(main.app).post(f"/analisis/{analysis_id}/preguntar", json={"pregunta": "¿Qué significa el cambio y qué hago si hay humo?", "fire_analysis_id": fire_id}).json()
+    assert body["datos_utilizados"]["facts"]["F10"] == 0.42
+    assert body["capacidades"]["incendios"] is True

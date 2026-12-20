@@ -83,6 +83,10 @@ class GeminiService:
             "como color de las hojas, zonas donde haya menos plantas o el cultivo se vea más despejado, suelo descubierto, "
             "agua acumulada o diferencias entre partes de la parcela, "
             "sin convertirlas en tratamientos. No repitas una respuesta genérica si el contexto contiene valores específicos. "
+            "Si hay un fire_analysis disponible, explica NBR, dNBR, RdNBR y RBR con lenguaje sencillo y fechas concretas. "
+            "Para preguntas sobre incendios o evacuación, prioriza la vida: no inventes rutas, no digas que una vía está segura "
+            "y no calcules peligro para personas. Indica que se debe alejar del humo y las llamas, seguir a las autoridades "
+            "y usar rutas o puntos de encuentro previamente definidos por la comunidad o los organismos de emergencia. "
             "En evidencias_utilizadas usa únicamente las claves disponibles en context.facts. "
             "Si falta información, dilo claramente y usa las limitaciones proporcionadas. Devuelve JSON válido."
         )

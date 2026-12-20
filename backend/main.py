@@ -372,7 +372,7 @@ def _facts(result: dict[str, Any], conditions: list[str]) -> dict[str, Any]:
     return {key: value for key, value in facts.items() if value is not None}
 
 
-def _assistant_context(stored: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_result: dict[str, Any] | None = None) -> dict[str, Any]:
     calculated = calculate_priority(result)
     facts = _facts(result, calculated["condiciones_activadas"])
     facts.update({"area_hectareas": result.get("area_hectareas"), "parcel_version_id": stored.get("parcel_version_id"),
@@ -391,6 +391,22 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any]) -> dict[s
             facts[f"T{layer_index}_producer_context"] = producer_context
     facts = {key: value for key, value in facts.items() if value is not None}
     source_names = [source.get("fuente") for source in result.get("fuentes", []) if isinstance(source, dict) and source.get("fuente")]
+    fire_context: dict[str, Any] = {"available": False, "analysis_id": None, "indicators": {}, "limitations": []}
+    if isinstance(fire_result, dict):
+        fire_indices = fire_result.get("indices") if isinstance(fire_result.get("indices"), dict) else {}
+        fire_facts = {"F1": fire_result.get("fecha_pre"), "F2": fire_result.get("fecha_post"),
+                      "F3": fire_result.get("coverage_valid_percent"), "F4": fire_result.get("pixels_inside"),
+                      "F5": fire_result.get("pixels_valid"), "F6": fire_result.get("cloud_cover_pre"),
+                      "F7": fire_result.get("cloud_cover_post")}
+        for key, index_name in (("F8", "nbr_pre"), ("F9", "nbr_post"), ("F10", "dnbr"), ("F11", "rdnbr"), ("F12", "rbr")):
+            value = fire_indices.get(index_name, {}).get("mean") if isinstance(fire_indices.get(index_name), dict) else None
+            fire_facts[key] = value
+        facts.update({key: value for key, value in fire_facts.items() if value is not None})
+        fire_context = {"available": True, "analysis_id": fire_result.get("fire_analysis_id"),
+                        "dates": {"before": fire_result.get("fecha_pre"), "after": fire_result.get("fecha_post")},
+                        "indicators": fire_indices, "valid_coverage": fire_result.get("coverage_valid_percent"),
+                        "sources": fire_result.get("sources", []), "limitations": fire_result.get("limitations", [])}
+        source_names.extend(fire_result.get("sources", []))
     territorial_source = integrated_layers[0] if integrated_layers else None
     return {
         "analysis_id": stored.get("analysis_id"),
@@ -399,7 +415,7 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any]) -> dict[s
                         "indices": {key: result.get(key) for key in ("ndvi_medio", "gndvi_medio", "ndre_medio", "evi_medio", "vci_medio", "anomalia_ndvi_porcentaje")},
                         "quality": {"calidad_datos": result.get("calidad_datos"), "porcentaje_pixeles_validos": result.get("porcentaje_pixeles_validos")}},
         "temporal_change": {"available": False, "indicators": {}},
-        "fire_analysis": {"available": False, "dnbr": None, "valid_coverage": None},
+        "fire_analysis": fire_context,
         "territorial_context": {
             "available": bool(integrated_layers),
             "source": territorial_source.get("name") if territorial_source else None,
@@ -408,7 +424,7 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any]) -> dict[s
             "limitations": territorial.get("limitations", []) if isinstance(territorial, dict) else [],
         },
         "facts": facts,
-        "limitations": result.get("limitaciones", []),
+        "limitations": [*result.get("limitaciones", []), *fire_context.get("limitations", [])],
         "sources": source_names,
     }
 
@@ -462,6 +478,25 @@ def _validate_assistant_response(candidate: AssistantResponse, context: dict[str
 
 def _assistant_fallback(context: dict[str, Any], idioma: str) -> AssistantResponse:
     facts = context["facts"]
+    fire = context.get("fire_analysis") or {}
+    if fire.get("available"):
+        dnbr = facts.get("F10")
+        if idioma == "en":
+            response = "TerraVida compared the same plot before and after the selected dates. "
+            response += f"The calculated mean dNBR is {dnbr:.3f}" if isinstance(dnbr, (int, float)) else "A mean dNBR value is not available"
+            response += ". This is a spectral change signal, not proof of a fire."
+            observe = ["Do not enter smoke or flames. Follow local authorities and use a previously identified safe route away from the fire.", "Compare both dates with the ground and report an active fire to the local emergency service."]
+            limitations = ["TerraVida does not calculate an evacuation route or confirm that a road is safe.", *context["limitations"]]
+            cannot = ["It cannot confirm a fire, estimate danger to people, or replace instructions from emergency authorities."]
+        else:
+            response = "TerraVida comparó la misma parcela antes y después de las fechas elegidas. "
+            response += f"El dNBR medio calculado es {dnbr:.3f}" if isinstance(dnbr, (int, float)) else "No hay un valor medio de dNBR disponible"
+            response += ". Es una señal de cambio en la imagen, no una prueba de incendio."
+            observe = ["No entres al humo ni al fuego. Sigue a las autoridades y usa una ruta segura previamente identificada, alejándote del incendio.", "Compara las dos fechas con el terreno y reporta un incendio activo al servicio local de emergencias."]
+            limitations = ["TerraVida no calcula una ruta de evacuación ni confirma que una vía esté segura.", *context["limitations"]]
+            cannot = ["No puede confirmar un incendio, calcular el peligro para las personas ni reemplazar las instrucciones de las autoridades."]
+        evidence = [key for key in ("F1", "F2", "F3", "F10") if key in facts]
+        return AssistantResponse(respuesta=response, evidencias_utilizadas=evidence, que_observar_en_campo=observe, limitaciones=limitations[:6], que_no_puede_concluir=cannot)
     labels = [("NDVI", "H1"), ("GNDVI", "H12"), ("NDRE", "H13"), ("EVI", "H14")]
     available_indices = [f"{label}={facts[key]:.3f}" for label, key in labels if isinstance(facts.get(key), (int, float))]
     date = facts.get("H4") or "fecha no disponible"
@@ -504,7 +539,13 @@ def ask_analysis(analysis_id: str, request: AssistantQuestionRequest) -> dict[st
     except Exception as error:
         raise HTTPException(status_code=500, detail="El resultado del análisis no es compatible.") from error
     stored["analysis_id"] = analysis_id
-    context = _assistant_context(stored, result)
+    fire_result = None
+    if request.fire_analysis_id:
+        fire_result = storage.get_fire_analysis(request.fire_analysis_id)
+        if fire_result is None or fire_result.get("parcela_id") != stored.get("parcela_id") or fire_result.get("parcel_version_id") != stored.get("parcel_version_id"):
+            raise HTTPException(status_code=404, detail="El análisis de incendio no existe o no pertenece a esta parcela.")
+        fire_result = {**fire_result.get("result", {}), "fire_analysis_id": request.fire_analysis_id}
+    context = _assistant_context(stored, result, fire_result)
     requested = settings.llm_provider
     started = time.perf_counter()
     response = None

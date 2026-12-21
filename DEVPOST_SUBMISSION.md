@@ -42,6 +42,6 @@ Gemini 2.5 Flash-Lite es diferente: forma parte del producto y redacta explicaci
 - Video de demo: `[PEGAR AQUÍ EL VIDEO PÚBLICO DE MÁXIMO 3 MINUTOS]`
 - Demo desplegada: `[PEGAR AQUÍ LA URL DE LA DEMO]`
 
-## Limitaciones honestas
+## Limitaciones conocidas
 
 NASA POWER es contexto regional; el histórico puede ser insuficiente; los índices no son diagnósticos; el DEM no demuestra fertilidad ni disponibilidad de agua; y las capas MapBiomas, vías, ríos, suelos, geología e hidrogeología no están integradas en el resultado actual. La validación con productores y la validación agronómica de campo siguen pendientes.

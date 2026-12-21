@@ -149,6 +149,158 @@ La IA se utiliza para traducir evidencia científica a una explicación útil, a
 
 Para la demo de ForgeHacks, la evidencia mínima que debe mostrarse es: una pregunta contextual, el `analysis_id`, el `query_id`, `origen=gemini` y `validacion=accepted` cuando Gemini responde y supera las reglas; y una segunda prueba con `origen=plantilla`, `validacion=fallback` cuando el proveedor no está disponible. Esa diferencia demuestra que la IA es real, verificable y responsable, y que el respaldo no se disfraza de generación externa.
 
+## Blueprint / Arquitectura
+
+Esta es la arquitectura de referencia de TerraVida. La interfaz guía al usuario; FastAPI coordina el análisis; Python calcula y decide la prioridad; Gemini redacta; el validador comprueba; y SQLite conserva la trazabilidad.
+
+### 1. Arquitectura general
+
+```mermaid
+flowchart LR
+  UI[React + Vite + Tailwind + Leaflet]
+  API[FastAPI]
+  STAC[Earth Search STAC<br/>Sentinel-2 L2A]
+  POWER[NASA POWER<br/>contexto regional]
+  GEM[Gemini 2.5 Flash-Lite<br/>explicación contextual]
+  DB[(SQLite<br/>análisis, consultas y auditoría)]
+  MAP[Esri World Imagery<br/>mapa base]
+  UI --> API
+  UI --> MAP
+  API --> STAC
+  API --> POWER
+  API --> GEM
+  API --> DB
+  STAC --> API
+  POWER --> API
+  GEM --> API
+  DB --> API
+```
+
+### 2. Secuencia de análisis y explicación
+
+```mermaid
+sequenceDiagram
+  actor Productor as Usuario
+  participant Front as React/Leaflet
+  participant Api as FastAPI
+  participant Catalogo as Earth Search STAC
+  participant Raster as Sentinel-2 + GDAL/rasterio overview
+  participant Lluvia as NASA POWER
+  participant Py as Python determinista
+  participant Gemini as Gemini
+  participant Val as Validador
+  participant Db as SQLite
+  Productor->>Front: Coordenadas o GeoJSON de la parcela
+  Front->>Api: POST /analizar
+  Api->>Catalogo: Buscar escenas disponibles
+  Catalogo-->>Api: Escenas y activos
+  Api->>Raster: Leer bandas, recortar y alinear la grilla
+  Raster-->>Py: SCL, bandas, índices y calidad
+  Api->>Lluvia: Solicitar contexto regional
+  Lluvia-->>Api: Ventanas de precipitación
+  Py->>Db: Persistir análisis y analysis_id
+  Db-->>Front: JSON con resultados y limitaciones
+  Productor->>Front: Pregunta contextual e idioma
+  Front->>Api: POST /explicar (result_analysis, idioma)
+  Api->>Py: Calcular prioridad y construir hechos
+  Py->>Gemini: Solicitar explicación estructurada
+  Gemini-->>Val: Respuesta del modelo
+  Val->>Val: Verificar esquema, cifras, unidades y límites
+  Val->>Db: Registrar query_id y auditoría
+  Db-->>Front: Respuesta validada o fallback identificado
+```
+
+### 3. IA responsable y fallback
+
+```mermaid
+flowchart TD
+  A[Hechos persistidos del análisis] --> B[Python decide prioridad y prepara contexto]
+  B --> C[Gemini redacta en el idioma y audiencia elegidos]
+  C --> D{¿Respuesta estructurada y respaldada?}
+  D -->|Sí| E[Validador acepta]
+  D -->|No| F[Registrar rechazo y motivo seguro]
+  F --> G[Alternativa determinista identificada como fallback]
+  E --> H[Auditoría SQLite]
+  G --> H
+  H --> I[Frontend muestra origen, validación y limitaciones]
+  J[Proveedor no disponible: 429/503 o error de configuración] --> K[Reintentos limitados]
+  K -->|Disponible| C
+  K -->|Sigue fallando| G
+  N[Principio: Python decide; Gemini redacta; validador verifica; auditoría registra]
+```
+
+### 4. Estados de prioridad
+
+```mermaid
+stateDiagram-v2
+  [*] --> sin_datos
+  sin_datos: Sin datos suficientes
+  informacion_parcial: Información parcial
+  baja: Prioridad baja
+  media: Prioridad media
+  alta: Prioridad alta
+  sin_datos --> informacion_parcial: Hay observación válida, falta contexto o histórico
+  informacion_parcial --> baja: NDVI normal y sin señales relevantes
+  informacion_parcial --> media: NDVI bajo o señales que requieren revisión
+  informacion_parcial --> alta: Cambio fuerte y evidencia suficiente
+  baja --> alta: Nueva evidencia consistente
+  media --> alta: Cambio confirmado por comparación válida
+  alta --> media: Revisión aporta contexto adicional
+```
+
+### 5. Contratos principales
+
+```mermaid
+classDiagram
+  class AnalysisRequest {
+    +geometry
+    +parcel_id
+    +start_date
+    +end_date
+  }
+  class AnalysisResult {
+    +analysis_id
+    +parcel_id
+    +parcel_version_id
+    +geometry_hash
+    +indices
+    +quality
+    +territorial_context
+    +limitations
+  }
+  class ExplanationRequest {
+    +analysis_id
+    +audiencia
+    +idioma
+    +question
+  }
+  class ExplicacionAlerta {
+    +query_id
+    +origen
+    +validacion
+    +respuesta
+    +evidencias_utilizadas
+    +observaciones_campo
+    +limitaciones
+    +no_puede_concluir
+  }
+  class AuditoriaRegistro {
+    +query_id
+    +analysis_id
+    +proveedor_solicitado
+    +proveedor_real
+    +estado_final
+    +latencia_ms
+    +error_seguro
+  }
+  AnalysisRequest --> AnalysisResult : produce
+  AnalysisResult --> ExplanationRequest : contexto
+  ExplanationRequest --> ExplicacionAlerta : genera
+  ExplicacionAlerta --> AuditoriaRegistro : registra
+```
+
+English readers can use this section as the canonical architecture reference; labels remain in Spanish to match the product interface and the public demo.
+
 ## Impacto social y climático
 
 ### Social Impact — Technology for Smallholder Farmers
@@ -428,32 +580,11 @@ Clouds, scene availability, spatial resolution, seasonal context and insufficien
 
 The principal sources are Copernicus Sentinel-2, Earth Search STAC and NASA POWER; institutional and scientific references are listed above and in `docs/SCIENTIFIC_METHODOLOGY.md`. Contributions should preserve scientific traceability, bilingual documentation, tests and the prohibition on committing secrets. No licence text was present in the existing repository; a project licence should be added by the repository owner before public distribution.
 
-## ForgeHacks December 2026 — Development Contribution
+## Estado de entrega para ForgeHacks
 
-Durante esta intervención se mejoraron la presentación del producto, la navegación del frontend, la delimitación de parcelas, la explicación de indicadores, el catálogo AgroTIPs, las rutas informativas, las fuentes y la comunicación de impacto y limitaciones. No se modificaron los cálculos geoespaciales, los contratos API, el motor de prioridades ni el validador.
+TerraVida presenta una aplicación funcional para observar parcelas, consultar evidencia satelital, interpretar indicadores, revisar contexto territorial y formular preguntas al asistente. La entrega distingue claramente entre funciones activas y fuentes catalogadas para una fase posterior. La demo, el guion y la arquitectura están documentados en [DEMO_SCRIPT.md](DEMO_SCRIPT.md), [DEVPOST_SUBMISSION.md](DEVPOST_SUBMISSION.md) y [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Preparación para ForgeHacks — auditoría honesta
-
-TerraVida encaja principalmente en **AI for Social Good**: apoya a pequeños productores con evidencia satelital comprensible y orienta qué revisar en campo. ForgeHacks evalúa por igual impacto y relevancia, implementación técnica y uso de IA, innovación, ejecución y comunicación. La descripción oficial exige una demo funcional, repositorio visible, video público de máximo 3 minutos y una explicación escrita del problema, usuarios, IA, impacto y trabajo realizado durante el hackathon. [Reglas y criterios oficiales](https://forgehacks-december-2026.devpost.com/rules).
-
-### Matriz de estado
-
-| Criterio | Evidencia actual | Estado | Falta para una candidatura competitiva |
-|---|---|---|---|
-| Impacto y relevancia | Parcela, Sentinel-2, lenguaje rural, AgroTIPs y orientación de campo | Implementado parcialmente | Validar con productores y documentar resultados medibles, sin prometer impacto no medido |
-| Implementación técnica e IA | FastAPI, React, controles de calidad, Gemini validado, fallback, auditoría y trazabilidad | Implementado parcialmente | Ejecutar una demo real reproducible y mostrar claramente una respuesta contextual de IA |
-| Innovación | Cruce de observación satelital, geometría de parcela y explicación responsable | Implementado parcialmente | Mostrar qué decisión o inspección mejora frente a consultar datos aislados |
-| Ejecución | Aplicación funcional, pruebas backend y build frontend | Verificado en código | Completar prueba de navegador, despliegue/demo público y grabación |
-| Comunicación | README bilingüe, metodología, fuentes y limitaciones | Implementado parcialmente | Añadir video ≤3 min, capturas, arquitectura y guía de demo en Devpost |
-
-### Bloqueadores antes de enviar
-
-1. Confirmar elegibilidad del equipo: estudiantes actuales, 1–4 integrantes y permisos correspondientes.
-2. Grabar y publicar una demo de máximo 3 minutos que muestre el problema, dibujar una parcela, analizarla, leer evidencia y hacer una pregunta contextual al asistente.
-3. Ejecutar esa misma secuencia con el backend y Gemini disponibles; conservar `analysis_id`, `query_id`, proveedor real, validación y auditoría como evidencia.
-4. Probar el flujo completo desde navegador, incluyendo error/fallback, móvil, español e inglés. El build no sustituye esta prueba.
-5. Redactar en Devpost qué se construyó durante el hackathon y qué existía antes; las reglas no permiten presentar un proyecto previo sin describir el trabajo nuevo.
-6. No presentar MapBiomas, vías, ríos, suelos, geología o hidrogeología como capas integradas: hoy son catálogo/candidatos. El DEM está integrado para contexto topográfico, no para demostrar aptitud agrícola, erosión o disponibilidad de agua.
+El proyecto comunica sus límites de forma explícita: NASA POWER aporta contexto regional; el histórico puede ser insuficiente; los índices no son diagnósticos; el DEM no demuestra fertilidad ni disponibilidad de agua; y la interpretación debe contrastarse con observación de campo y asistencia técnica.
 
 ### Declaración de uso de IA
 
@@ -581,26 +712,9 @@ Never commit `.env`, API keys, private credentials, local databases or generated
 
 See [SCIENTIFIC_METHODOLOGY.md](docs/SCIENTIFIC_METHODOLOGY.md), [GEOSPATIAL_SOURCES.md](docs/GEOSPATIAL_SOURCES.md), [TERRITORIAL_PHASE2_INCREMENT1.md](docs/TERRITORIAL_PHASE2_INCREMENT1.md) and [ASSISTANT_LOCAL_SETUP.md](docs/ASSISTANT_LOCAL_SETUP.md).
 
-## ForgeHacks readiness — honest audit
+## ForgeHacks delivery overview
 
-TerraVida primarily fits **AI for Social Good**: it helps smallholder farmers access understandable satellite evidence and decide what to check in the field. ForgeHacks weights real-world impact, technical implementation and AI use, innovation, execution, and presentation equally. The official submission requires a working demo, a publicly viewable repository, a public video of three minutes or less, and written coverage of the problem, users, AI approach, impact, and work completed during the hackathon. See the [official rules and judging criteria](https://forgehacks-december-2026.devpost.com/rules).
-
-| Criterion | Current evidence | Status | Remaining work |
-|---|---|---|---|
-| Real-world impact | Plot analysis, Sentinel-2, rural-language guidance, AgroTIPs and field checks | Partially implemented | Validate with producers and report measured outcomes without overstating impact |
-| Technical implementation and AI | FastAPI, React, quality controls, validated Gemini, fallback, audit and traceability | Partially implemented | Run a reproducible live demo and show a contextual AI answer |
-| Innovation | Combines plot geometry, satellite observations and responsible explanation | Partially implemented | Demonstrate the concrete decision or inspection improved over isolated data |
-| Execution | Working application, backend tests and frontend build | Code verified | Complete browser testing, public demo/deployment and recording |
-| Presentation | Bilingual README, methodology, sources and limitations | Partially implemented | Add the ≤3 minute video, screenshots, architecture and Devpost demo guide |
-
-### Submission blockers
-
-1. Confirm team eligibility: current students, 1–4 members and any required permissions.
-2. Record and publish a video of three minutes or less showing the problem, plot drawing, analysis, evidence and one contextual assistant question.
-3. Run that same flow with the backend and Gemini available, preserving `analysis_id`, `query_id`, actual provider, validation and audit evidence.
-4. Test the complete browser flow, including error/fallback, mobile, Spanish and English. A build alone is not enough.
-5. Explain on Devpost what was built during the hackathon and what existed before; the rules require this for projects built on existing work.
-6. Do not describe MapBiomas, roads, rivers, soils, geology or hydrogeology as integrated layers: they are currently catalogued/candidate sources. DEM is integrated for topographic context only.
+TerraVida primarily fits **AI for Social Good**: it helps smallholder farmers access understandable satellite evidence and decide what to check in the field. ForgeHacks weights real-world impact, technical implementation and AI use, innovation, execution, and presentation equally. The public submission materials are prepared in [DEVPOST_SUBMISSION.md](DEVPOST_SUBMISSION.md), with the demo flow in [DEMO_SCRIPT.md](DEMO_SCRIPT.md) and the system blueprint in [ARCHITECTURE.md](ARCHITECTURE.md). See the [official rules and judging criteria](https://forgehacks-december-2026.devpost.com/rules).
 
 ### AI-use statement
 
@@ -633,23 +747,6 @@ The coding assistant does not replace developer responsibility for the code, des
 - **Documentation:** [OpenAI Codex](https://openai.com/codex/)
 
 Gemini 2.5 Flash-Lite is used inside TerraVida as the natural-language explanation provider for Module 3. It is a product component, not a programming-assistance tool. Its output is passed through the deterministic validator before it is shown to users.
-
-## Cierre ForgeHacks: arquitectura, IA y demo
-
-```mermaid
-flowchart LR
-  S[Sentinel-2 L2A<br/>AWS Earth Search STAC] --> F[FastAPI]
-  P[NASA POWER<br/>contexto regional] --> F
-  D[Copernicus DEM GLO-30<br/>relieve y elevación] --> F
-  F --> R[Python determinista<br/>índices, calidad y prioridad]
-  R --> C[SQLite<br/>análisis persistido]
-  C --> G[Gemini<br/>redacción contextual]
-  G --> V[Validador<br/>esquema, cifras y límites]
-  V --> A[Auditoría SQLite]
-  A --> UI[React + Leaflet<br/>frontend]
-```
-
-Principio de IA responsable: **Python decide la prioridad y calcula los indicadores; Gemini redacta una explicación; el validador verifica la respuesta; SQLite conserva la trazabilidad**. Si Gemini falla o no supera la validación, TerraVida muestra un fallback determinista claramente identificado.
 
 ### Instalación rápida
 

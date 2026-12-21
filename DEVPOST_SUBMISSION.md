@@ -30,6 +30,12 @@ El resultado no reemplaza una visita de campo ni la asistencia agronómica. Su v
 - Gemini para redacción contextual validada.
 - NumPy, Rasterio, Shapely y PyProj para procesamiento geoespacial.
 
+## Uso de IA
+
+OpenAI Codex se utilizó únicamente como asistencia supervisada de programación para explorar el repositorio, implementar cambios acotados, preparar pruebas y revisar documentación. El desarrollador definió los objetivos y conservó la responsabilidad sobre el código y las decisiones científicas.
+
+Gemini 2.5 Flash-Lite es diferente: forma parte del producto y redacta explicaciones contextualizadas en el Módulo 3. Sus respuestas no se muestran directamente. TerraVida valida el esquema, las cifras, las evidencias, las unidades y las afirmaciones permitidas; si Gemini falla, se utiliza un fallback determinista identificado como tal.
+
 ## Links
 
 - Repositorio: `https://github.com/cd7-gis/terravid`

@@ -606,6 +606,34 @@ TerraVida primarily fits **AI for Social Good**: it helps smallholder farmers ac
 
 TerraVida's AI receives calculated, persisted facts rather than inventing observations. Gemini writes contextual explanations; the validator checks schema, figures, dates, priority and supported facts. If the provider fails, the interface labels a deterministic alternative. The demo must show this distinction and must not present a template as generative AI.
 
+## Uso de inteligencia artificial y asistencia de programación
+
+Durante el desarrollo de TerraVida se utilizó **OpenAI Codex** como herramienta de asistencia de programación. Codex apoyó la exploración del código existente, la propuesta e implementación de cambios acotados, la identificación de errores, la preparación de pruebas y la revisión de documentación técnica.
+
+El uso de Codex fue supervisado por el desarrollador, quien definió los objetivos, orientó las modificaciones, revisó los resultados y ejecutó las verificaciones. Las decisiones científicas —reglas de prioridad, límites de calidad, validación contra alucinaciones y manejo de datos faltantes— fueron definidas por el desarrollador y no delegadas a la IA.
+
+La asistencia de programación no sustituye la responsabilidad del desarrollador sobre el código, las decisiones de diseño ni el funcionamiento del proyecto. Las funcionalidades deben evaluarse según su implementación real y las pruebas disponibles: 129 pruebas backend aprobadas y verificaciones de integración con datos reales de Sentinel-2 sobre café en Chinchiná, Caldas.
+
+- **Herramienta de asistencia de programación:** OpenAI Codex
+- **Proveedor:** OpenAI
+- **Documentación:** [OpenAI Codex](https://openai.com/codex/)
+
+Gemini 2.5 Flash-Lite se utiliza dentro de la aplicación como proveedor de explicaciones en lenguaje natural para el Módulo 3. No es una herramienta de asistencia de programación, sino un componente del producto. Su salida pasa por el validador determinista antes de mostrarse al usuario.
+
+## AI coding assistance and product AI
+
+During TerraVida's development, **OpenAI Codex** was used as a programming-assistance tool for code exploration, scoped implementation, error investigation, test preparation and technical documentation review.
+
+Codex use was supervised by the developer. The developer defined the objectives, guided changes, reviewed outputs and ran the verification steps. Scientific decisions—priority rules, quality limits, anti-hallucination validation and missing-data handling—were defined by the developer rather than delegated to the coding assistant.
+
+The coding assistant does not replace developer responsibility for the code, design decisions or product behavior. The project should be evaluated through its actual implementation and available evidence: 129 backend tests passed and integration checks were performed with real Sentinel-2 data for coffee in Chinchiná, Caldas.
+
+- **Programming-assistance tool:** OpenAI Codex
+- **Provider:** OpenAI
+- **Documentation:** [OpenAI Codex](https://openai.com/codex/)
+
+Gemini 2.5 Flash-Lite is used inside TerraVida as the natural-language explanation provider for Module 3. It is a product component, not a programming-assistance tool. Its output is passed through the deterministic validator before it is shown to users.
+
 ## Cierre ForgeHacks: arquitectura, IA y demo
 
 ```mermaid

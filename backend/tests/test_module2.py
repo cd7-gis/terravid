@@ -101,7 +101,8 @@ def test_adaptive_resolution_and_adequacy():
     assert resolution_metadata(0.1)["resolucion_efectiva_m"]["B04"] == 10
     assert resolution_metadata(0.1)["resolucion_efectiva_m"]["SCL"] == 20
     assert resolution_metadata(0.1)["resolucion_adecuada"] is False
-    assert adaptive_resolution(100) == 40
+    assert adaptive_resolution(100) == 20
+    assert resolution_metadata(100)["resolucion_efectiva_m"] == {"B02": 10, "B03": 10, "B04": 10, "B08": 10, "B05": 20, "B8A": 20, "SCL": 20}
     assert resolution_metadata(100)["resolucion_adecuada"] is True
 
 

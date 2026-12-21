@@ -605,3 +605,53 @@ TerraVida primarily fits **AI for Social Good**: it helps smallholder farmers ac
 ### AI-use statement
 
 TerraVida's AI receives calculated, persisted facts rather than inventing observations. Gemini writes contextual explanations; the validator checks schema, figures, dates, priority and supported facts. If the provider fails, the interface labels a deterministic alternative. The demo must show this distinction and must not present a template as generative AI.
+
+## Cierre ForgeHacks: arquitectura, IA y demo
+
+```mermaid
+flowchart LR
+  S[Sentinel-2 L2A<br/>AWS Earth Search STAC] --> F[FastAPI]
+  P[NASA POWER<br/>contexto regional] --> F
+  D[Copernicus DEM GLO-30<br/>relieve y elevación] --> F
+  F --> R[Python determinista<br/>índices, calidad y prioridad]
+  R --> C[SQLite<br/>análisis persistido]
+  C --> G[Gemini<br/>redacción contextual]
+  G --> V[Validador<br/>esquema, cifras y límites]
+  V --> A[Auditoría SQLite]
+  A --> UI[React + Leaflet<br/>frontend]
+```
+
+Principio de IA responsable: **Python decide la prioridad y calcula los indicadores; Gemini redacta una explicación; el validador verifica la respuesta; SQLite conserva la trazabilidad**. Si Gemini falla o no supera la validación, TerraVida muestra un fallback determinista claramente identificado.
+
+### Instalación rápida
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+uvicorn main:app --port 8000
+```
+
+En otra terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Variables principales: `VITE_API_URL=http://127.0.0.1:8000`, `GEMINI_API_KEY` como secreto local, `GEMINI_ENABLED=true`, `LLM_PROVIDER=gemini` y `SQLITE_PATH=./terravid.sqlite3`. Nunca se publican las claves reales.
+
+### Ejemplo reproducible de Naranjal
+
+El artefacto guardado de `naranjal_demo_02` registra NDVI medio `0.811336...`, 100% de píxeles válidos y calidad `suficiente`. El ejemplo completo está en `backend/docs/respuesta_final.json`. La evidencia guardada de `/explicar` debe leerse con honestidad: el archivo disponible registra fallback por HTTP 404 de Gemini; por tanto, `origen=gemini` y `validacion=accepted` quedan **NO VERIFICADOS** en ese artefacto y no se presentan como resultado real.
+
+### Limitaciones conocidas y trabajo futuro
+
+- NASA POWER aporta contexto regional de aproximadamente 50–55 km, no una medición exacta de la parcela.
+- VCI y anomalías requieren un histórico comparable suficiente.
+- La interpretación debe contrastarse con observación de campo y asistencia técnica.
+- MapBiomas, vías, ríos, suelos, geología e hidrogeología siguen siendo fuentes catalogadas, no capas activas del análisis.
+- El siguiente paso de producto es desplegar una demo pública y ejecutar una prueba E2E visible con Gemini real, conservando `analysis_id`, `query_id`, proveedor, validación y auditoría.

@@ -39,18 +39,15 @@ class AnalysisContext:
 def adaptive_resolution(area_hectares: float) -> int:
     if area_hectares < 3:
         return 10
-    if area_hectares < 20:
-        return 20
-    return 40
+    return 20
 
 
 def resolution_metadata(area_hectares: float) -> dict[str, Any]:
-    if area_hectares < 3:
-        resolutions = {"B02": 10, "B03": 10, "B04": 10, "B08": 10, "B05": 20, "B8A": 20, "SCL": 20}
-    elif area_hectares < 20:
-        resolutions = {key: 20 for key in ("B02", "B03", "B04", "B05", "B08", "B8A", "SCL")}
-    else:
-        resolutions = {key: 40 for key in ("B02", "B03", "B04", "B05", "B08", "B8A", "SCL")}
+    # Report the native/effective grid of each Sentinel-2 asset. Large parcels
+    # may require more processing time, but that must not be reported as a
+    # fictitious 40 m observation when the bands are read at 10/20 m.
+    resolutions = {"B02": 10, "B03": 10, "B04": 10, "B08": 10,
+                   "B05": 20, "B8A": 20, "SCL": 20}
     resolution = max(resolutions.values())
     side_equivalent_m = (area_hectares * 10_000) ** 0.5
     adequate = resolution <= 0.5 * side_equivalent_m

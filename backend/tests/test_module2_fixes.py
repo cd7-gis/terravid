@@ -16,8 +16,9 @@ from config import Settings
 
 def test_resolution_thresholds_and_per_band_values():
     assert adaptive_resolution(0.1) == 10
-    assert resolution_metadata(3)["resolucion_efectiva_m"]["B04"] == 20
-    assert resolution_metadata(20)["resolucion_efectiva_m"]["B04"] == 40
+    assert resolution_metadata(3)["resolucion_efectiva_m"]["B04"] == 10
+    assert resolution_metadata(20)["resolucion_efectiva_m"]["B04"] == 10
+    assert resolution_metadata(20)["resolucion_efectiva_m"]["B05"] == 20
     assert resolution_metadata(100)["resolucion_adecuada"] is True
 
 

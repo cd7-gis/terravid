@@ -753,6 +753,16 @@ Prelint contribuye a que arquitectura, implementación y documentación no se co
 
 Prelint no escribió ni modificó el código de TerraVida, no ejecutó las pruebas automatizadas, no verificó científicamente los resultados satelitales y no garantiza que el software esté libre de errores. Una decisión registrada externamente tampoco demuestra por sí sola que una funcionalidad esté implementada. El desarrollador debe comprobar cada afirmación contra el código, las pruebas, los datos y la experiencia real de la aplicación.
 
+### Evidencia visual de la integración
+
+Las siguientes capturas documentan el flujo realizado en Prelint para el repositorio de TerraVida. Muestran el proyecto conectado, el panel de salud y el estado de revisión disponible en ese momento. El estado **All clear** significa que Prelint no tenía alertas pendientes en esa comprobación; no significa que Prelint haya validado científicamente TerraVida ni que el software esté libre de errores.
+
+![Prelint — estado de salud del proyecto](docs/screenshots/prelint-project-health.png)
+
+![Prelint — contexto de revisión](docs/screenshots/prelint-review-context.png)
+
+![Prelint — comprobación sin alertas pendientes](docs/screenshots/prelint-all-clear.png)
+
 ## AI coding assistance and product AI
 
 During TerraVida's development, **OpenAI Codex** was used as a programming-assistance tool for code exploration, scoped implementation, error investigation, test preparation and technical documentation review.
@@ -785,6 +795,16 @@ Prelint supports consistency between architecture, implementation and documentat
 ### Limits and responsibility
 
 Prelint did not write or modify TerraVida's source code, run automated tests, scientifically verify satellite results or guarantee that the software is error-free. A decision stored in an external governance platform is not, by itself, evidence that a feature is implemented. The developer remains responsible for checking every claim against the code, tests, data and real application behavior.
+
+### Visual evidence of the integration
+
+The following screenshots document the Prelint workflow performed for the TerraVida repository. They show the connected project, the project-health panel and the review status available at that time. **All clear** means that Prelint had no pending alerts in that check; it does not mean that Prelint scientifically validated TerraVida or that the software is error-free.
+
+![Prelint — project health status](docs/screenshots/prelint-project-health.png)
+
+![Prelint — review context](docs/screenshots/prelint-review-context.png)
+
+![Prelint — check with no pending alerts](docs/screenshots/prelint-all-clear.png)
 
 ### Instalación rápida
 

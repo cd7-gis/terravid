@@ -209,6 +209,40 @@ def test_assistant_falls_back_when_gemini_mentions_dem_resolution(monkeypatch, t
     assert body.json()["datos_utilizados"]["facts"]["T1_resolution_m"] == 30
 
 
+def test_assistant_fallback_accepts_temporal_windows_in_rain_limitations(monkeypatch, tmp_path):
+    import main
+    result = sample_result() | {
+        "limitaciones": [
+            "Precipitación de 30 días calculada sobre 27 de 30 días disponibles (3 días faltantes por latencia de NASA POWER).",
+            "Precipitación de 60 días calculada sobre 57 de 60 días disponibles (3 días faltantes por latencia de NASA POWER).",
+            "Precipitación de 90 días calculada sobre 87 de 90 días disponibles (3 días faltantes por latencia de NASA POWER).",
+        ],
+        "territorial_context": {
+            "layers": [{
+                "status": "integrada", "name": "Copernicus DEM GLO-30", "resolution_m": 30,
+                "indicators": {"elevation_mean_m": 1359.262, "slope_mean_deg": 12.247},
+                "limitations": ["Copernicus DEM GLO-30 tiene resolución nominal de aproximadamente 30 m."],
+            }],
+            "limitations": ["Copernicus DEM GLO-30 tiene resolución nominal de aproximadamente 30 m."],
+        },
+    }
+    storage = StorageService(Path(tmp_path) / "temporal-window-assistant.sqlite3")
+    created = datetime.now(timezone.utc)
+    analysis_id = "t" * 32
+    storage.put_analysis_result(analysis_id, "temporal-window-plot", result, created, created + timedelta(hours=1), parcel_version_id="v" * 24, geometry_hash="t" * 64)
+    monkeypatch.setattr(main, "storage", storage)
+    monkeypatch.setattr(main, "gemini", FakeGemini(error=RuntimeError("Gemini HTTP 503")))
+
+    body = TestClient(main.app).post(
+        f"/analisis/{analysis_id}/preguntar",
+        json={"pregunta": "¿Qué significan estos resultados?"},
+    )
+
+    assert body.status_code == 200
+    assert body.json()["origen"] == "plantilla"
+    assert body.json()["validacion"] == "fallback"
+
+
 def test_assistant_exposes_selected_audience_and_methodology_catalog(monkeypatch, tmp_path):
     response = AssistantResponse(
         respuesta="El NDVI relaciona dos bandas de Sentinel-2; revisa la fecha y la zona marcada.",

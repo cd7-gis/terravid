@@ -10,6 +10,18 @@ export default function FormularioParcela({ onSubmit, onSaveParcel, loading, t, 
   const [form, setForm] = useState({ parcela_id: "naranjal_demo_02", lat: "4.98", lon: "-75.65", geojson: "" });
   const [error, setError] = useState("");
   useEffect(() => { if (parcelId && parcelId !== form.parcela_id) setForm((current) => ({ ...current, parcela_id: parcelId })); }, [parcelId]);
+  useEffect(() => {
+    // A saved parcel changes the map geometry and version asynchronously.
+    // Keep the coordinate form aligned so submitting in coordinate mode does
+    // not recreate the previous parcel around the old default point.
+    if (!parcelVersion?.version_id || !geometry?.coordinates?.[0]?.length) return;
+    const ring = geometry.coordinates[0].slice(0, -1);
+    if (!ring.length) return;
+    const lat = ring.reduce((sum, [, value]) => sum + Number(value), 0) / ring.length;
+    const lon = ring.reduce((sum, [value]) => sum + Number(value), 0) / ring.length;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    setForm((current) => ({ ...current, lat: lat.toFixed(6), lon: lon.toFixed(6) }));
+  }, [geometry, parcelVersion?.version_id]);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const selectMode = (next) => { setMode(next); setError(""); if (next !== "draw") onDrawModeChange(null); else onDrawModeChange("polygon"); };
   const loadGeoJSON = () => { try { const parsed = JSON.parse(form.geojson); if (!validateGeoJSON(parsed)) throw new Error(); onGeometryChange(parsed); setError(""); } catch { setError(t("errors.geojson")); } };

@@ -45,6 +45,8 @@ def seed_analysis(storage, analysis_id, parcela_id, payload=None, expires_at=Non
     (result(vci_medio=None, anomalia_ndvi_porcentaje=-25, respaldo_radar=True,
             indicadores_radar={"vv": {"cambio_db": -2.0}}), "media"),
     (result(vci_medio=None, anomalia_ndvi_porcentaje=None, respaldo_radar=False), "baja"),
+    (result(vci_medio=None, anomalia_ndvi_porcentaje=None, anomalia_precipitacion=-1,
+            respaldo_radar=False), "media"),
     (result(vci_medio=None, anomalia_ndvi_porcentaje=None, precipitacion_30_dias=None, respaldo_radar=False), "baja"),
     (result(vci_medio=30, anomalia_ndvi_porcentaje=-25, precipitacion_30_dias=10, anomalia_precipitacion=-1), "alta"),
 ])

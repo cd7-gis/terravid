@@ -734,6 +734,25 @@ La asistencia de programación no sustituye la responsabilidad del desarrollador
 
 Gemini 2.5 Flash-Lite se utiliza dentro de la aplicación como proveedor de explicaciones en lenguaje natural para el Módulo 3. No es una herramienta de asistencia de programación, sino un componente del producto. Su salida pasa por el validador determinista antes de mostrarse al usuario.
 
+## Gobernanza de ingeniería y gestión de decisiones — Prelint
+
+Prelint se utiliza como una herramienta complementaria de gobernanza de ingeniería y contexto arquitectónico. Su función es ayudar al equipo a mantener coherencia entre las decisiones técnicas, el código, la documentación, las revisiones y el roadmap; no es un componente del pipeline geoespacial ni del asistente que usa el productor.
+
+### Integración de trabajo
+
+- **GitHub:** el repositorio `cd7-gis/terravid` se vinculó con Prelint para apoyar el flujo externo de revisión de pull requests, según la configuración disponible en la aplicación.
+- **Codex mediante MCP:** se registró el servidor MCP de Prelint en `https://app.prelint.com/mcp` y la gestión depende de la autenticación y permisos configurados fuera de este repositorio. No se guardan credenciales ni registros privados de Prelint en el código fuente.
+
+### Qué ayudó a organizar
+
+La gobernanza de decisiones ayudó a separar fuentes geoespaciales integradas de fuentes únicamente catalogadas, aclarar los contratos de `/explicar` y `/analisis/{analysis_id}/preguntar`, distinguir `auditoria_id` de `query_id`, documentar las limitaciones regionales de NASA POWER y depurar afirmaciones que no tenían evidencia suficiente. También permitió mantener separadas las capacidades implementadas, las capacidades parciales y las ideas del roadmap.
+
+Prelint contribuye a que arquitectura, implementación y documentación no se contradigan silenciosamente. La revisión de pull requests sigue siendo un punto de control del equipo, pero Prelint no reemplaza los tests, GitHub, Codex, la revisión humana ni la validación científica.
+
+### Límites y responsabilidad
+
+Prelint no escribió ni modificó el código de TerraVida, no ejecutó las pruebas automatizadas, no verificó científicamente los resultados satelitales y no garantiza que el software esté libre de errores. Una decisión registrada externamente tampoco demuestra por sí sola que una funcionalidad esté implementada. El desarrollador debe comprobar cada afirmación contra el código, las pruebas, los datos y la experiencia real de la aplicación.
+
 ## AI coding assistance and product AI
 
 During TerraVida's development, **OpenAI Codex** was used as a programming-assistance tool for code exploration, scoped implementation, error investigation, test preparation and technical documentation review.
@@ -747,6 +766,25 @@ The coding assistant does not replace developer responsibility for the code, des
 - **Documentation:** [OpenAI Codex](https://openai.com/codex/)
 
 Gemini 2.5 Flash-Lite is used inside TerraVida as the natural-language explanation provider for Module 3. It is a product component, not a programming-assistance tool. Its output is passed through the deterministic validator before it is shown to users.
+
+## Engineering Governance and Decision Management — Prelint
+
+Prelint is used as a complementary engineering-governance and architectural-context tool. It helps the team keep technical decisions, code, documentation, reviews and roadmap consistent. It is not part of TerraVida's geospatial analysis pipeline and it is not the AI assistant shown to producers.
+
+### Working integration
+
+- **GitHub:** the `cd7-gis/terravid` repository was connected to Prelint to support the external pull-request review workflow, according to the configuration available in the application.
+- **Codex through MCP:** the Prelint MCP server was registered at `https://app.prelint.com/mcp`. Authentication and permissions are managed outside this repository; private credentials and private Prelint records are not committed to the codebase.
+
+### What governance helped organize
+
+The decision-management work helped distinguish geospatial sources that are actually integrated from sources that are only catalogued, clarify the input contracts of `/explicar` and `/analisis/{analysis_id}/preguntar`, distinguish `auditoria_id` from `query_id`, document the regional limitations of NASA POWER, and remove claims without sufficient evidence. It also keeps implemented, partially implemented and roadmap capabilities separate.
+
+Prelint supports consistency between architecture, implementation and documentation. Pull-request review remains a team control point, but Prelint does not replace tests, GitHub, Codex, human review or scientific validation.
+
+### Limits and responsibility
+
+Prelint did not write or modify TerraVida's source code, run automated tests, scientifically verify satellite results or guarantee that the software is error-free. A decision stored in an external governance platform is not, by itself, evidence that a feature is implemented. The developer remains responsible for checking every claim against the code, tests, data and real application behavior.
 
 ### Instalación rápida
 

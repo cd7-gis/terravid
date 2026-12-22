@@ -37,7 +37,12 @@ def calculate_priority(result: dict[str, Any]) -> dict[str, Any]:
         priority = "sin_datos"
     elif partial:
         conditions.extend(["informacion_parcial", "ndvi_bajo" if ndvi < 0.4 else "ndvi_normal"])
-        priority = "media" if ndvi < 0.4 else "baja"
+        # Without a historical reference, a single indicator must not create
+        # a high alert. It can still justify a medium review priority when a
+        # clearly low NDVI or an independent rainfall deficit is available.
+        if precip_deficit:
+            conditions.append("DEFICIT_PRECIPITACION")
+        priority = "media" if ndvi < 0.4 or precip_deficit else "baja"
     elif vci_low and anomaly_low and (precip_deficit or radar_low):
         priority = "alta"
     elif vci_low or anomaly_low or radar_low:

@@ -546,6 +546,17 @@ def _assistant_claim_labels(text: str, start: int, end: int) -> set[str]:
     }
 
 
+def _assistant_is_temporal_quantity(text: str, start: int, end: int) -> bool:
+    """Return whether a number is being used as a time-window length.
+
+    Limitations can contain phrases such as "30 días disponibles" next to
+    rainfall terms. Those numbers describe the observation window, not the
+    measured rainfall amount, so they must not be matched to H6/H15/H16.
+    """
+    window = text[max(0, start - 12):min(len(text), end + 16)].lower()
+    return bool(re.search(r"\b(?:d[ií]as?|days?)\b", window))
+
+
 def _assistant_numeric_fact_matches(number: float, facts: dict[str, Any], labels: set[str]) -> list[str]:
     candidates = labels or set(ASSISTANT_NUMERIC_TOLERANCES)
     matches = []
@@ -605,6 +616,8 @@ def _validate_assistant_response(candidate: AssistantResponse, context: dict[str
         if token.startswith("-") and token in allowed_numbers:
             continue
         if labels and (token in label_numbers or token.lstrip("+-") in label_numbers):
+            continue
+        if (token in allowed_numbers or token.lstrip("+-") in allowed_numbers) and _assistant_is_temporal_quantity(text, start, end):
             continue
         if not labels and (token in allowed_numbers or token.lstrip("+-") in allowed_numbers):
             continue

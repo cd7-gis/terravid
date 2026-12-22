@@ -753,16 +753,6 @@ Prelint contribuye a que arquitectura, implementación y documentación no se co
 
 Prelint no escribió ni modificó el código de TerraVida, no ejecutó las pruebas automatizadas, no verificó científicamente los resultados satelitales y no garantiza que el software esté libre de errores. Una decisión registrada externamente tampoco demuestra por sí sola que una funcionalidad esté implementada. El desarrollador debe comprobar cada afirmación contra el código, las pruebas, los datos y la experiencia real de la aplicación.
 
-### Evidencia visual de la integración
-
-Las siguientes capturas documentan el flujo realizado en Prelint para el repositorio de TerraVida. Muestran el proyecto conectado, el panel de salud y el estado de revisión disponible en ese momento. El estado **All clear** significa que Prelint no tenía alertas pendientes en esa comprobación; no significa que Prelint haya validado científicamente TerraVida ni que el software esté libre de errores.
-
-![Prelint — estado de salud del proyecto](docs/screenshots/prelint-project-health.png)
-
-![Prelint — contexto de revisión](docs/screenshots/prelint-review-context.png)
-
-![Prelint — comprobación sin alertas pendientes](docs/screenshots/prelint-all-clear.png)
-
 ## AI coding assistance and product AI
 
 During TerraVida's development, **OpenAI Codex** was used as a programming-assistance tool for code exploration, scoped implementation, error investigation, test preparation and technical documentation review.
@@ -777,34 +767,76 @@ The coding assistant does not replace developer responsibility for the code, des
 
 Gemini 2.5 Flash-Lite is used inside TerraVida as the natural-language explanation provider for Module 3. It is a product component, not a programming-assistance tool. Its output is passed through the deterministic validator before it is shown to users.
 
-## Engineering Governance and Decision Management — Prelint
+## Engineering Governance and Decision Management with Prelint
 
-Prelint is used as a complementary engineering-governance and architectural-context tool. It helps the team keep technical decisions, code, documentation, reviews and roadmap consistent. It is not part of TerraVida's geospatial analysis pipeline and it is not the AI assistant shown to producers.
+Prelint was used as an external engineering-governance and architectural-context layer during TerraVida's development. It helped the team inspect pending decisions, identify contradictions and keep the architecture, implementation, documentation and roadmap aligned. Prelint is not part of TerraVida's geospatial analysis pipeline and is not the AI assistant exposed to producers.
 
-### Working integration
+### 1. Integration Architecture
 
-- **GitHub:** the `cd7-gis/terravid` repository was connected to Prelint to support the external pull-request review workflow, according to the configuration available in the application.
-- **Codex through MCP:** the Prelint MCP server was registered at `https://app.prelint.com/mcp`. Authentication and permissions are managed outside this repository; private credentials and private Prelint records are not committed to the codebase.
+TerraVida used two independent Prelint integrations:
 
-### What governance helped organize
+- **GitHub App:** the `cd7-gis/terravid` repository was connected to Prelint so that its engineering context could participate in the pull-request review workflow, according to the application's external configuration.
+- **Codex through MCP:** Prelint was registered as an MCP server at `https://app.prelint.com/mcp`. OAuth authentication and the permissions `prelint:read`, `prelint:write` and `offline_access` were configured outside this repository. No credentials or private Prelint records are committed here.
 
-The decision-management work helped distinguish geospatial sources that are actually integrated from sources that are only catalogued, clarify the input contracts of `/explicar` and `/analisis/{analysis_id}/preguntar`, distinguish `auditoria_id` from `query_id`, document the regional limitations of NASA POWER, and remove claims without sufficient evidence. It also keeps implemented, partially implemented and roadmap capabilities separate.
+The GitHub integration supports repository review. The MCP integration allows an engineering agent to consult and manage the project's decision context, subject to the permissions available in the external service. They have different responsibilities and should not be treated as the same integration.
 
-Prelint supports consistency between architecture, implementation and documentation. Pull-request review remains a team control point, but Prelint does not replace tests, GitHub, Codex, human review or scientific validation.
+### 2. GitHub and MCP Integration
 
-### Limits and responsibility
+The integration was used as a development-governance workflow rather than as an automatic code-generation system. The team connected the repository, enabled the external review path and consulted the decision context from Codex. Decisions were then checked against TerraVida's source code, schemas, tests and documentation before being kept, replaced or rejected.
 
-Prelint did not write or modify TerraVida's source code, run automated tests, scientifically verify satellite results or guarantee that the software is error-free. A decision stored in an external governance platform is not, by itself, evidence that a feature is implemented. The developer remains responsible for checking every claim against the code, tests, data and real application behavior.
+### 3. Decision Discovery and Contradiction Resolution
 
-### Visual evidence of the integration
+Prelint exposed pending decisions and contradictions in the project's engineering knowledge. They were reviewed manually instead of being accepted or rejected automatically.
 
-The following screenshots document the Prelint workflow performed for the TerraVida repository. They show the connected project, the project-health panel and the review status available at that time. **All clear** means that Prelint had no pending alerts in that check; it does not mean that Prelint scientifically validated TerraVida or that the software is error-free.
+One important contradiction concerned geospatial sources. Copernicus DEM GLO-30 is integrated for parcel-level topographic statistics, while Landsat, MapBiomas, roads, rivers, soils, geology and hydrogeology are currently catalogued sources rather than active analysis layers. These statements are compatible once “catalogued” and “integrated” are treated as different states.
 
-![Prelint — project health status](docs/screenshots/prelint-project-health.png)
+Another contradiction concerned the assistant API. The implementation review established that:
 
-![Prelint — review context](docs/screenshots/prelint-review-context.png)
+- `POST /explicar` receives `analysis_id` and `idioma`, retrieves the persisted analysis, builds the evidence context in the backend and records an `auditoria_id`.
+- `POST /analisis/{analysis_id}/preguntar` receives the user question, language, audience and optional `fire_analysis_id`, and records a `query_id` for the conversational request.
+- The producer, student and professional audiences belong to `/preguntar`; they must not be attributed to `/explicar`.
 
-![Prelint — check with no pending alerts](docs/screenshots/prelint-all-clear.png)
+### 4. Engineering Decisions Reviewed
+
+The review covered the following areas:
+
+- **Scientific and geospatial sources:** Sentinel-2 L2A is used as satellite evidence; Sentinel-1 RTC is an optional radar backup; Copernicus DEM GLO-30 provides topographic context; DANE MGN 2024 provides administrative context; NASA POWER provides regional meteorological context. Esri and Leaflet support mapping and visualisation, not parcel-level scientific evidence by themselves.
+- **Source status:** catalogued sources are not presented as integrated sources unless they participate in the calculation pipeline.
+- **Scientific limits:** NASA POWER is regional context, not a direct parcel rainfall measurement. Satellite indices require field interpretation and do not independently diagnose disease, irrigation need or agronomic cause.
+- **Implemented versus planned work:** field validation with smallholder producers, broader crops and languages, institutional expansion, historical scaling and additional territorial layers remain distinct from the features currently implemented.
+- **Unsupported claims:** a general statement that 30–60 candidate scenes are usual over 24 months was rejected because no reproducible query supported that range. It was not kept as a project fact.
+- **Traceability:** integration tests, external-provider checks, simulated responses, local evidence and human field validation were kept as different types of evidence.
+
+### 5. Decision Validation Workflow
+
+Each decision followed this engineering workflow:
+
+1. Identify the claim, contradiction or pending decision.
+2. Determine which TerraVida component it affects.
+3. Compare it with the implementation, schemas, tests and documentation.
+4. Classify it as contradictory, complementary, obsolete or insufficiently supported.
+5. Keep both decisions, replace an obsolete decision, accept a supported decision or reject an unproven claim.
+6. Review the resulting decision state for consistency with the current product.
+
+This process turned scattered or potentially conflicting context into decisions that better reflect the actual TerraVida implementation.
+
+### 6. Final Governance State
+
+The project owner reviewed the pending decisions in Prelint and left the visible panel without pending items. That final state is evidence of the status shown during the review, not a complete historical record and not a count of accepted, replaced or rejected decisions. The decision records remain in the external Prelint platform unless exported files are added to the repository.
+
+Final Prelint status evidence:
+
+![Prelint — final status with no pending alerts](docs/screenshots/prelint-all-clear.png)
+
+### 7. Engineering Value
+
+Prelint adds value by preserving architectural decisions outside the transient context of an agent conversation, making previous decisions available for later review, reducing contradictions between agents, documentation and code, and distinguishing technical facts, current constraints, active decisions and future plans. It can also help pull-request reviews consider previously established engineering context.
+
+It is a governance aid, not an automatic coherence guarantee. The team must continue to verify decisions against the repository, tests, data and the running application.
+
+### 8. Scope and Limitations
+
+Prelint did not implement TerraVida features, replace automated tests, execute or scientifically validate satellite analyses, certify index accuracy, replace code review or replace human judgment. An accepted Prelint decision does not prove that a feature is implemented. The GitHub App and MCP integrations have different responsibilities, and the external platform does not replace the repository's source of truth.
 
 ### Instalación rápida
 

@@ -428,6 +428,13 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_resu
         for key, value in indicators.items():
             if value is not None:
                 facts[f"T{layer_index}_{key}"] = value
+        # Layer-level metadata is evidence too. In particular, the DEM
+        # resolution and valid coverage can be cited by Gemini and must be
+        # available to the numeric validator under stable fact keys.
+        for key, value in (("resolution_m", layer.get("resolution_m")),
+                           ("coverage_percent", layer.get("valid_coverage_percent"))):
+            if value is not None:
+                facts[f"T{layer_index}_{key}"] = value
         producer_context = layer.get("producer_context") or []
         if producer_context:
             facts[f"T{layer_index}_producer_context"] = producer_context
@@ -489,7 +496,8 @@ def _assistant_context(stored: dict[str, Any], result: dict[str, Any], fire_resu
         },
         "facts": facts,
         "evidence_catalog": {key: value for key, value in evidence_catalog.items() if key in facts},
-        "limitations": [*result.get("limitaciones", []), *fire_context.get("limitations", [])],
+        "limitations": [*result.get("limitaciones", []), *fire_context.get("limitations", []),
+                        *(territorial.get("limitations", []) if isinstance(territorial, dict) else [])],
         "sources": source_names,
     }
 

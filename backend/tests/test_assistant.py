@@ -179,6 +179,34 @@ def test_assistant_receives_parcel_dem_facts(monkeypatch, tmp_path):
     body = TestClient(main.app).post("/analisis/" + "c" * 32 + "/preguntar", json={"pregunta": "¿Qué características topográficas tiene mi parcela?"}).json()
     assert body["datos_utilizados"]["facts"]["T1_elevation_mean_m"] == 1315.3
     assert body["datos_utilizados"]["facts"]["T1_slope_mean_deg"] == 10.9
+    assert body["datos_utilizados"]["facts"]["T1_resolution_m"] == 30
+
+
+def test_assistant_falls_back_when_gemini_mentions_dem_resolution(monkeypatch, tmp_path):
+    import main
+    result = sample_result() | {
+        "territorial_context": {
+            "layers": [{
+                "status": "integrada", "name": "Copernicus DEM GLO-30", "resolution_m": 30,
+                "indicators": {"elevation_mean_m": 1315.3},
+                "limitations": ["El DEM tiene una resolución nominal de aproximadamente 30 m."],
+            }],
+            "limitations": ["El DEM tiene una resolución nominal de aproximadamente 30 m."],
+        },
+    }
+    storage = StorageService(Path(tmp_path) / "dem-resolution-assistant.sqlite3")
+    created = datetime.now(timezone.utc)
+    analysis_id = "r" * 32
+    storage.put_analysis_result(analysis_id, "dem-resolution-plot", result, created, created + timedelta(hours=1), parcel_version_id="v" * 24, geometry_hash="r" * 64)
+    monkeypatch.setattr(main, "storage", storage)
+    monkeypatch.setattr(main, "gemini", FakeGemini(error=RuntimeError("Gemini HTTP 503")))
+    body = TestClient(main.app).post(
+        f"/analisis/{analysis_id}/preguntar",
+        json={"pregunta": "¿Qué resolución tiene el DEM?"},
+    )
+    assert body.status_code == 200
+    assert body.json()["origen"] == "plantilla"
+    assert body.json()["datos_utilizados"]["facts"]["T1_resolution_m"] == 30
 
 
 def test_assistant_exposes_selected_audience_and_methodology_catalog(monkeypatch, tmp_path):

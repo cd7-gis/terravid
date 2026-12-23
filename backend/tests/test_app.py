@@ -16,6 +16,29 @@ def test_health_does_not_call_external_services():
     assert response.json() == {"status": "ok"}
 
 
+def test_deployed_frontend_cors_allows_preflight_and_requests():
+    origin = "https://terravid.vercel.app"
+    preflight = client.options(
+        "/parcelas",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == origin
+    assert "POST" in preflight.headers["access-control-allow-methods"]
+
+    get_response = client.get("/health", headers={"Origin": origin})
+    assert get_response.status_code == 200
+    assert get_response.headers["access-control-allow-origin"] == origin
+
+    post_response = client.post("/explicar", json={}, headers={"Origin": origin})
+    assert post_response.status_code == 422
+    assert post_response.headers["access-control-allow-origin"] == origin
+
+
 def test_ready_reports_dependencies_without_probe():
     response = client.get("/ready")
     body = response.json()
